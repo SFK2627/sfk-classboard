@@ -40844,3 +40844,64 @@ html.sfkFreedomWallExactExport #homepageEffectLayer.is-freedom-wall-exact-curren
   .homepageEffectLayer.is-merit-awardees .homepageMeritPanel.is-intro .homepageMeritCard,
   .homepageEffectLayer.is-merit-awardees .homepageMeritPanel.is-wave-enabled .homepageMeritCard{animation:none!important;transform:none!important}
 }
+
+/* =========================================================
+   v581 SFK QUOTE CARD — CENTER THE GRID, NOT JUST THE TEXT
+   Root cause: previous desktop grid had an auto-sized column
+   and `justify-content: flex-start`, leaving its contents left.
+   Use a full-width single column at all viewport sizes.
+   Preserve the overlay quote marks and mobile time rotator.
+========================================================= */
+.topQuoteBox {
+  grid-template-columns: minmax(0, 1fr) !important;
+  justify-content: stretch !important;
+  text-align: center !important;
+}
+
+.topQuoteBox > .quoteLabel,
+.topQuoteBox > #dailyQuote,
+.topQuoteBox > #quoteAuthor {
+  grid-column: 1 / -1 !important;
+  justify-self: center !important;
+  align-self: center !important;
+  text-align: center !important;
+  box-sizing: border-box !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+  left: auto !important;
+  right: auto !important;
+  transform: none !important;
+}
+
+.topQuoteBox > .quoteLabel {
+  display: block !important;
+  width: 100% !important;
+  max-width: 100% !important;
+}
+
+.topQuoteBox > #dailyQuote {
+  display: block !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+}
+
+.topQuoteBox > #quoteAuthor {
+  position: relative !important;
+  display: block !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  white-space: nowrap !important;
+}
+
+@media (min-width: 901px) {
+  .topQuoteBox { display: grid !important; }
+  .topQuoteBox > #dailyQuote { width: 94% !important; max-width: 94% !important; }
+}
+
+@media (max-width: 700px) {
+  /* Keep the existing 52px rotating header/card layout. */
+  .topQuoteBox { display: grid !important; }
+  .topQuoteBox > #dailyQuote { width: 100% !important; max-width: 100% !important; }
+}
