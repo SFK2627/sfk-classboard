@@ -7338,8 +7338,8 @@ function updateClassicUi() {
 }
 function updateClassicPreview() {
   if(photoBoothState.theme!=="classic")return;
-  const plan=window.SFKClassicStudio.plan(photoBoothState.layout,classicOrientation(),photoBoothState.classicStyle);
-  const key=[photoBoothState.layout,plan.orientation,photoBoothState.classicPalette,photoBoothState.classicStyle].join(":");
+  const plan=window.SFKClassicStudio.plan(photoBoothState.layout,classicOrientation(),photoBoothState.classicStyle,[],classicPreviewSource());
+  const key=[photoBoothState.layout,plan.orientation,photoBoothState.classicPalette,photoBoothState.classicStyle,plan.width,plan.height,...plan.slots.flatMap(b=>[b.w,b.h])].join(":");
   document.querySelectorAll("canvas[data-classic-preview]").forEach(canvas=>{
     if(canvas.dataset.renderKey===key)return;
     canvas.dataset.renderKey=key;
@@ -7348,6 +7348,12 @@ function updateClassicPreview() {
     const ctx=canvas.getContext("2d");ctx.scale(canvas.width/plan.width,canvas.height/plan.height);
     window.SFKClassicStudio.draw(ctx,plan,photoBoothState.classicPalette);
   });
+}
+function classicPreviewSource() {
+  const state=photoBoothState;
+  const native=state.source==="phone"?state.phoneNativeFrame:null;
+  if(native?.width && native?.height)return native;
+  return document.getElementById("photoboothVideo");
 }
 function classicExportScale(plan) {return Math.min(1.8, 4200 / Math.max(plan.width,plan.height));}
 
@@ -7895,38 +7901,23 @@ async function capturePhotoboothFrame(shotIndex = 0) {
     if (photoBoothState.theme === "feast-faustina" && photoBoothState.source === "phone") photoBoothState.feastOrientation = photoBoothState.sessionOrientation;
     updatePhotoboothThemeUi();
   }
-  const plan = getPhotoboothCanvasPlan(photoBoothState.layout, photoBoothState.theme);
-  const slot = plan.slots[shotIndex] || plan.slots[0];
-  const scale = photoBoothState.theme === "feast-faustina" ? 2 : classicExportScale(plan);
-  const targetWidth = Math.ceil(slot.w * scale), targetHeight = Math.ceil(slot.h * scale);
-  const canvas = document.createElement("canvas");
-  canvas.width = targetWidth;
-  canvas.height = targetHeight;
+  // Store each still at its own source aspect ratio, independent of the selected card.
+  // The final layout is calculated only after all the photos have arrived.
+  const digitalZoom=Math.max(1,Number(photoBoothState.digitalZoom)||1);
+  const cropWidth=width/digitalZoom,cropHeight=height/digitalZoom;
+  const scale=Math.min(1,2400/Math.max(cropWidth,cropHeight));
+  const targetWidth=Math.max(1,Math.round(cropWidth*scale)),targetHeight=Math.max(1,Math.round(cropHeight*scale));
+  const canvas=document.createElement("canvas");canvas.width=targetWidth;canvas.height=targetHeight;
   try {
-    const ctx = canvas.getContext("2d");
-    ctx.save();
-    ctx.filter = getPhotoboothFilterString();
-    if (photoBoothState.mirror) {
-      ctx.translate(targetWidth,0);
-      ctx.scale(-1,1);
-    }
-    const digitalZoom = Math.max(1, Number(photoBoothState.digitalZoom) || 1);
-    let cropWidth = width / digitalZoom;
-    let cropHeight = height / digitalZoom;
-    const slotRatio = targetWidth / targetHeight;
-    if (photoBoothState.source === "phone" || photoBoothState.theme === "classic") {
-      // Preserve the entire frame inside the selected template; only explicit zoom crops.
-      const fit = Math.min(targetWidth / cropWidth, targetHeight / cropHeight);
-      const dw = cropWidth * fit, dh = cropHeight * fit;
-      ctx.fillStyle = photoBoothState.theme === "classic" ? (photoBoothState.classicStyle==="original"?"#fffdf5":window.SFKClassicStudio.palettes[photoBoothState.classicPalette].mat) : "#111"; ctx.fillRect(0,0,targetWidth,targetHeight);
-      ctx.drawImage(photo,(width-cropWidth)/2,(height-cropHeight)/2,cropWidth,cropHeight,(targetWidth-dw)/2,(targetHeight-dh)/2,dw,dh);
-    } else {
-      if (cropWidth / cropHeight > slotRatio) cropWidth = cropHeight * slotRatio;
-      else cropHeight = cropWidth / slotRatio;
-      ctx.drawImage(photo,(width-cropWidth)/2,(height-cropHeight)/2,cropWidth,cropHeight,0,0,targetWidth,targetHeight);
-    }
+    const ctx=canvas.getContext("2d");ctx.save();ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality="high";
+    ctx.filter=getPhotoboothFilterString();
+    if(photoBoothState.mirror){ctx.translate(targetWidth,0);ctx.scale(-1,1);}
+    // Match integer canvas ratio with a sub-pixel source crop rather than distortion.
+    let cw=cropWidth,ch=cropHeight;const r=targetWidth/targetHeight;
+    if(cw/ch>r)cw=ch*r;else ch=cw/r;
+    ctx.drawImage(photo,(width-cw)/2,(height-ch)/2,cw,ch,0,0,targetWidth,targetHeight);
     ctx.restore();
-    if (photoBoothState.source === "phone") console.info("Photobooth photo preparation", { originalWidth:width, originalHeight:height, slotWidth:targetWidth, slotHeight:targetHeight, ms:Math.round(performance.now()-startedAt) });
+    if(photoBoothState.source==="phone")console.info("Photobooth photo preparation",{originalWidth:width,originalHeight:height,storedWidth:targetWidth,storedHeight:targetHeight,ms:Math.round(performance.now()-startedAt)});
     return canvas;
   } finally {
     if (photo !== video && photo.close) photo.close();
@@ -8019,7 +8010,7 @@ function drawPhotoboothCover(ctx, source, x, y, width, height) {
 
 function getPhotoboothCanvasPlan(layout, theme = photoBoothState.theme) {
   if (theme === "feast-faustina") return getFeastFaustinaCanvasPlan(layout, photoBoothState.feastOrientation);
-  return window.SFKClassicStudio.plan(layout, classicOrientation(),photoBoothState.classicStyle);
+  return window.SFKClassicStudio.plan(layout,classicOrientation(),photoBoothState.classicStyle,photoBoothState.shots,classicPreviewSource());
 }
 
 function getFeastFaustinaCanvasPlan(layout, orientation = "landscape") {
