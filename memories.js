@@ -7302,8 +7302,10 @@ function classicOrientation() {
   const state=photoBoothState;
   if (state.classicOrientation !== "auto") return state.classicOrientation;
   if ((state.busy || state.resultBlob) && state.sessionOrientation) return state.sessionOrientation;
+  // Use the phone's native frame shape, not the temporarily downscaled remote stream.
+  if (state.source === "phone" && state.phoneOrientation) return state.phoneOrientation;
   const video=document.getElementById("photoboothVideo");
-  return video?.videoWidth && video?.videoHeight ? (video.videoWidth >= video.videoHeight ? "landscape" : "portrait") : state.phoneOrientation || "portrait";
+  return video?.videoWidth && video?.videoHeight ? (video.videoWidth >= video.videoHeight ? "landscape" : "portrait") : "portrait";
 }
 function handleClassicSetting(event) {
   const button=event.target.closest("button[data-classic-orientation],button[data-classic-palette]");
@@ -7448,7 +7450,8 @@ function syncPhotoboothPhoneFrame() {
   const video = document.getElementById("photoboothVideo");
   const w = video?.videoWidth, h = video?.videoHeight;
   if (!w || !h || !video.srcObject) return;
-  const orientation = w >= h ? "landscape" : "portrait";
+  const native = photoBoothState.phoneNativeFrame;
+  const orientation = native ? (native.width >= native.height ? "landscape" : "portrait") : (w >= h ? "landscape" : "portrait");
   photoBoothState.phoneOrientation = orientation;
   updateClassicPreview();
   const stage = document.getElementById("photoboothStage");
@@ -7585,7 +7588,11 @@ async function startPhotoboothPhonePairing() {
       onMirror: (enabled) => {
         if (attempt === photoBoothState.pairAttempt && photoBoothState.source === "phone") receivePhotoboothPhoneMirror(enabled);
       },
-      onFrame: () => { if (attempt === photoBoothState.pairAttempt) syncPhotoboothPhoneFrame(); },
+      onFrame: (frame) => {
+        if (attempt !== photoBoothState.pairAttempt || photoBoothState.source !== "phone") return;
+        photoBoothState.phoneNativeFrame = {width:frame.width,height:frame.height};
+        syncPhotoboothPhoneFrame();
+      },
       onStart: () => {
         if (attempt !== photoBoothState.pairAttempt || photoBoothState.source !== "phone" || document.getElementById("photoboothModal")?.hidden) return;
         startPhotoboothCaptureSequence({ fromPhone:true });
@@ -7686,6 +7693,7 @@ function stopPhotoboothCamera() {
   stage?.classList.remove("is-phone-live");
   if (stage) delete stage.dataset.phoneOrientation;
   photoBoothState.phoneOrientation = null;
+  photoBoothState.phoneNativeFrame = null;
   photoBoothState.sessionOrientation = null;
   const frame = document.getElementById("photoboothPhoneFrame"); if (frame) frame.textContent = "Waiting for live video…";
 }
@@ -7872,8 +7880,8 @@ async function capturePhotoboothFrame(shotIndex = 0) {
       image.src = url;
     });
   }
-  const width = photo.width || photo.videoWidth;
-  const height = photo.height || photo.videoHeight;
+  const width = photo.videoWidth || photo.naturalWidth || photo.width;
+  const height = photo.videoHeight || photo.naturalHeight || photo.height;
   if (photoBoothState.source === "phone") setPhotoboothStatus("Photo received. Preparing the next shot…");
   // Lock the output orientation from the first actual still, not screen rotation.
   // Later shots retain the same card layout even if the phone is turned mid-session.
@@ -8732,6 +8740,7 @@ function resetPhotoboothResult({ keepCamera=true, quiet=false } = {}) {
   photoBoothState.shots=[];
   photoBoothState.resultBlob=null;
   if (!photoBoothState.busy) photoBoothState.sessionOrientation=null;
+  updateClassicPreview();
   if (photoBoothState.resultUrl) { URL.revokeObjectURL(photoBoothState.resultUrl); photoBoothState.resultUrl=""; }
   const stage=document.getElementById("photoboothStage");
   stage?.classList.add("is-live"); stage?.classList.remove("is-result");

@@ -186,8 +186,8 @@
     if (!width || !height) return;
     const key = `${width}x${height}`;
     if (!force && key === lastFrameKey) return;
-    lastFrameKey = key;
     if (sendState({type:"camera-frame", width, height, orientation:width >= height ? "landscape" : "portrait"})) {
+      lastFrameKey = key;
       if (!busy) tunePreview(peer?.getSenders().find(s => s.track?.kind === "video"));
     }
   }

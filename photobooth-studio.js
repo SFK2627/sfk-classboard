@@ -14,8 +14,9 @@
     const landscape=orientation==='landscape', count=({single:1,strip2:2,strip3:3,strip4:4,grid4:4})[layout]||1;
     const grid=layout==='grid4', cols=grid?2:landscape?count:1, rows=grid?2:landscape?1:count;
     // All slots have the same orientation as the card; use a consistent aspect ratio.
-    const w=landscape? (count>=3&&!grid?760:950) : (grid?570:780);
-    const h=Math.round(w*(landscape?0.75:1.19));
+    // Wide shots use a true 16:9 photo window. Leave portrait dimensions unchanged.
+    const w=landscape? (count===1?1500:count>=3&&!grid?760:950) : (grid?570:780);
+    const h=Math.round(w*(landscape?9/16:1.19));
     const outer=48,gap=24,head=88,footer=124;
     const width=outer*2+cols*w+(cols-1)*gap, height=head+rows*h+(rows-1)*gap+footer;
     // A 4-shot portrait strip can be tall; keep the exported longest edge bounded.
