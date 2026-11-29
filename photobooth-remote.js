@@ -149,14 +149,14 @@
         if (measuring || room !== session) return;
         measuring = true;
         try { const stats = await window.SFKPhotoPerformance.sample(peer,"in",previous); if (room === session && stats) {previous=stats;onStats?.(stats);} } catch {} finally {measuring=false;}
-      },2000);
+      },1000);
       onStatus("Phone connected. Ready for photos!", true);
     };
     session.channel.onclose = () => { if (room === session) { failPending(session, "Phone camera disconnected."); scheduleRecovery(session,500); } };
     peer.ontrack = (event) => {
       if (room !== session) return;
       // A small playout target where available; browsers may ignore it.
-      try { if ("jitterBufferTarget" in event.receiver) event.receiver.jitterBufferTarget = 50; } catch {}
+      try { if ("jitterBufferTarget" in event.receiver) event.receiver.jitterBufferTarget = 35; } catch {}
       onStream(event.streams[0] || new MediaStream([event.track]));
     };
     peer.onconnectionstatechange = () => {

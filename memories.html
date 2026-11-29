@@ -16,6 +16,7 @@
   <link rel="apple-touch-icon" href="icons/icon-192.png?v=14" />
   <link rel="stylesheet" href="memories.css?v=83-phone-hd-orientation" />
   <script src="orientation-lock.js?v=photobooth-landscape-v7" defer></script>
+  <link rel="stylesheet" href="photobooth-studio.css?v=1" />
 </head>
 <body>
   <header class="memoryTopbar">
@@ -294,6 +295,7 @@
                   <button type="button" data-mobile-layout="grid4"><span class="boothLayoutIcon grid4"><i></i><i></i><i></i><i></i></span><b>2 × 2</b></button>
                   <button type="button" data-mobile-layout="strip4"><span class="boothLayoutIcon strip4"><i></i><i></i><i></i><i></i></span><b>Strip 4</b></button>
                 </div>
+                <div class="classicControls" data-classic-controls hidden><strong>Classic card orientation</strong><div class="classicOrient" role="group" aria-label="Classic card orientation"><button type="button" data-classic-orientation="auto">Auto</button><button type="button" data-classic-orientation="portrait">Portrait</button><button type="button" data-classic-orientation="landscape">Landscape</button></div></div>
                 <div id="photoboothMobileOrientationGroup" class="photoboothMobileOrientationGroup">
                   <strong>Feast Day photocard shape</strong>
                   <div id="photoboothMobileOrientationOptions" class="photoboothOrientationOptions" aria-label="Feast Day photocard orientation on mobile">
@@ -314,7 +316,9 @@
               </section>
 
               <section id="photoboothMobilePalettePanel" class="photoboothMobilePanel" data-mobile-panel="palette" hidden>
-                <div class="photoboothMobilePanelHead"><strong>Feast Day colors</strong><small>Pick your photocard palette.</small></div>
+                <div class="photoboothMobilePanelHead"><strong>Card design</strong><small>Choose your theme.</small></div>
+                <div id="photoboothMobileThemes" class="classicOrient"><button type="button" data-booth-theme="classic">Classic</button><button type="button" data-booth-theme="feast-faustina">Feast Day</button></div>
+                <div data-classic-controls class="classicControls" hidden><div class="classicPalettes"><button type="button" data-classic-palette="ivory"><span class="classicSwatch" style="background:linear-gradient(135deg,#fffdf6,#ddc9a6)"></span>Classic Ivory</button><button type="button" data-classic-palette="gold"><span class="classicSwatch" style="background:linear-gradient(135deg,#37312c,#09090b)"></span>Black &amp; Gold</button><button type="button" data-classic-palette="champagne"><span class="classicSwatch" style="background:linear-gradient(135deg,#fff4ee,#d8b7a8)"></span>Champagne</button><button type="button" data-classic-palette="midnight"><span class="classicSwatch" style="background:linear-gradient(135deg,#324965,#090f24)"></span>Midnight Blue</button><button type="button" data-classic-palette="minimal"><span class="classicSwatch" style="background:linear-gradient(135deg,#ffffff,#dfe3e9)"></span>Pure Minimal</button><button type="button" data-classic-palette="film"><span class="classicSwatch" style="background:linear-gradient(135deg,#f2e3c5,#bfa278)"></span>Vintage Film</button><button type="button" data-classic-palette="signature"><span class="classicSwatch" style="background:linear-gradient(135deg,#3c3521,#090909)"></span>Signature SFK</button></div></div>
                 <div id="photoboothMobilePaletteOptions" class="photoboothPaletteOptions photoboothMobilePaletteOptions" aria-label="Mobile Feast Day color palettes">
                   <button type="button" data-feast-palette="pink"><span class="photoboothPaletteSwatch palette-pink"></span><b>Pink Celebration</b></button>
                   <button type="button" data-feast-palette="gold"><span class="photoboothPaletteSwatch palette-gold"></span><b>Gold • Black • Yellow</b></button>
@@ -370,6 +374,7 @@
               <button type="button" data-booth-theme="classic"><b>Classic</b></button>
               <button type="button" data-booth-theme="feast-faustina" class="is-active"><b>Feast Day</b></button>
             </div>
+            <div data-classic-controls class="classicControls classicDesktop" hidden><strong>Card orientation</strong><div class="classicOrient" role="group" aria-label="Classic card orientation"><button type="button" data-classic-orientation="auto">Auto</button><button type="button" data-classic-orientation="portrait">Portrait</button><button type="button" data-classic-orientation="landscape">Landscape</button></div><strong>Gradient collection</strong><div class="classicPalettes"><button type="button" data-classic-palette="ivory"><span class="classicSwatch" style="background:linear-gradient(135deg,#fffdf6,#ddc9a6)"></span>Classic Ivory</button><button type="button" data-classic-palette="gold"><span class="classicSwatch" style="background:linear-gradient(135deg,#37312c,#09090b)"></span>Black &amp; Gold</button><button type="button" data-classic-palette="champagne"><span class="classicSwatch" style="background:linear-gradient(135deg,#fff4ee,#d8b7a8)"></span>Champagne</button><button type="button" data-classic-palette="midnight"><span class="classicSwatch" style="background:linear-gradient(135deg,#324965,#090f24)"></span>Midnight Blue</button><button type="button" data-classic-palette="minimal"><span class="classicSwatch" style="background:linear-gradient(135deg,#ffffff,#dfe3e9)"></span>Pure Minimal</button><button type="button" data-classic-palette="film"><span class="classicSwatch" style="background:linear-gradient(135deg,#f2e3c5,#bfa278)"></span>Vintage Film</button><button type="button" data-classic-palette="signature"><span class="classicSwatch" style="background:linear-gradient(135deg,#3c3521,#090909)"></span>Signature SFK</button></div><div class="classicPreview"><canvas data-classic-preview role="img" aria-label="Selected card design preview with photo placeholders"></canvas><small>Design preview • photo placeholders</small></div></div>
             <div id="photoboothFeastTemplateGroup" class="photoboothSubtemplateGroup" aria-label="Feast Day sub-templates">
               <div class="photoboothSubtemplateHead"><strong>Photocard shape</strong><small>Choose landscape or portrait output. You can hold the phone either way.</small></div>
               <div id="photoboothFeastOrientationOptions" class="photoboothOrientationOptions" aria-label="Feast Day photocard orientation">
@@ -454,7 +459,7 @@
           <section class="photoboothSettingsPanel photoboothCameraPanel" data-booth-panel="camera">
             <div class="photoboothControlHeading"><strong>Camera settings</strong><small>Set the timer and your preview preferences.</small></div>
           <div class="photoboothSourcePicker" role="group" aria-label="Camera source"><button id="photoboothUseWebcam" type="button" class="is-active" aria-pressed="true">▣ This device</button><button id="photoboothUsePhone" type="button" aria-pressed="false">▣ Phone camera</button></div>
-          <div id="photoboothPhoneSettings" class="photoboothPhoneSettings" hidden><p id="photoboothPairStatus" role="status" aria-live="polite">Select Phone camera to pair.</p><div class="photoboothPhoneActions"><button id="photoboothCopyPairLink" type="button" disabled>Copy link</button><button id="photoboothNewPairCode" type="button">New QR code</button></div><label class="phonePreviewQuality">Preview quality<select id="photoboothPhoneQuality"><option value="auto">Auto (recommended)</option><option value="smooth">Smooth • up to 720p</option><option value="fluid">Fluid • up to 60 FPS</option><option value="hd">HD • up to 1080p</option><option value="full">Full • camera resolution</option></select></label><small id="photoboothPhoneNetwork">Waiting for connection…</small><small id="photoboothPhoneFrame" aria-live="polite">Waiting for live video…</small><small>Both devices need internet and HTTPS. Different networks work when WebRTC can connect; restricted networks may require a TURN relay.</small></div>
+          <div id="photoboothPhoneSettings" class="photoboothPhoneSettings" hidden><p id="photoboothPairStatus" role="status" aria-live="polite">Select Phone camera to pair.</p><div class="photoboothPhoneActions"><button id="photoboothCopyPairLink" type="button" disabled>Copy link</button><button id="photoboothNewPairCode" type="button">New QR code</button></div><label class="phonePreviewQuality">Preview quality<select id="photoboothPhoneQuality"><option value="auto">Auto (recommended for mobile data)</option><option value="smooth">Smooth • low data</option><option value="fluid">Fluid • up to 60 FPS</option><option value="hd">HD • up to 1080p</option><option value="full">Full • camera resolution</option></select></label><small id="photoboothPhoneNetwork">Waiting for connection…</small><small id="photoboothPhoneFrame" aria-live="polite">Waiting for live video…</small><small>Both devices need internet and HTTPS. Different networks work when WebRTC can connect; restricted networks may require a TURN relay.</small></div>
           <section class="photoboothControlGroup photoboothCompactSettings">
             <label>Timer
               <select id="photoboothTimer">
@@ -587,8 +592,9 @@
   <script src="pwa.js?v=media-fix-v8"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
   <script src="photobooth-signaling.js?v=9-phone-hd-orientation"></script>
-  <script src="photobooth-performance.js?v=1"></script>
-  <script src="photobooth-remote.js?v=11-ultra-performance"></script>
-  <script src="memories.js?v=feast-photocard-v16-ultra-performance"></script>
+  <script src="photobooth-performance.js?v=2"></script>
+  <script src="photobooth-remote.js?v=12-studio"></script>
+  <script src="photobooth-studio.js?v=1"></script>
+  <script src="memories.js?v=feast-photocard-v17-premium-studio"></script>
 </body>
 </html>

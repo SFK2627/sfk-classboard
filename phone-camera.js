@@ -17,7 +17,7 @@
   const id = new URLSearchParams(location.hash.slice(1)).get("pair");
   let ref, stream, peer, channel, mode = "environment", busy = false, zoom = 1, zoomTimer, photoAck, activePhotoId;
   let sessionReady = false, sessionActive = false;
-  let recoveryKey = null, recoveryTimer, recovering = false, generation = 0, statsTimer, statsBusy = false, previousStats = null, autoTier = 1, goodSamples = 0, wakeLock, focusTimer;
+  let recoveryKey = null, recoveryTimer, recovering = false, generation = 0, statsTimer, statsBusy = false, previousStats = null, autoTier = 1, receiverHealth = null, goodSamples = 0, wakeLock, focusTimer;
   const tools = document.getElementById("phoneCameraTools"), statsLabel = document.getElementById("phoneNetworkStats");
   const light = document.getElementById("phoneLight"), evButton = document.getElementById("phoneExposureToggle"), evPanel = document.getElementById("phoneExposurePanel"), evInput = document.getElementById("phoneExposure"), focusMark = document.getElementById("phoneFocusMark");
   const videoTrack = () => stream?.getVideoTracks()[0];
@@ -53,14 +53,14 @@
     }catch{}
   });
   function startStats() {
-    clearInterval(statsTimer);previousStats=null;autoTier=1;goodSamples=0;
+    clearInterval(statsTimer);previousStats=null;receiverHealth=null;goodSamples=0;
     const current=peer;
     statsTimer=setInterval(async()=>{
       if(statsBusy||peer!==current||current.connectionState!=="connected")return;statsBusy=true;
       try{const data=await window.SFKPhotoPerformance.sample(current,"out",previousStats);if(!data||peer!==current)return;previousStats=data;statsLabel.textContent=window.SFKPhotoPerformance.label(data);
-        if(qualityMode==="auto"&&!busy){const n=window.SFKPhotoPerformance.nextTier(autoTier,goodSamples,data);goodSamples=n.good;if(n.tier!==autoTier){autoTier=n.tier;tunePreview(current.getSenders().find(s=>s.track?.kind==="video"));}}
+        if(qualityMode==="auto"&&!busy){const health=receiverHealth && performance.now()-receiverHealth.at<4000?receiverHealth:null;const n=window.SFKPhotoPerformance.nextTier(autoTier,goodSamples,{...data,receiverDelay:health?.delay,loss:Math.max(data.loss??0,health?.loss??0)});goodSamples=n.good;if(n.tier!==autoTier){autoTier=n.tier;tunePreview(current.getSenders().find(s=>s.track?.kind==="video"));}}
       }catch{}finally{statsBusy=false;}
-    },2000);
+    },1000);
   }
   function scheduleRecovery(delay=3500) {
     if(recovering||recoveryTimer)return;
@@ -175,7 +175,7 @@
   const QUALITY = {
     auto: { edge:1920, bitrate:3500000, fps:30 },
     fluid: { edge:1280, bitrate:4200000, fps:60 },
-    smooth: { edge:1280, bitrate:1300000, fps:30 },
+    smooth: { edge:960, bitrate:900000, fps:24 },
     hd: { edge:1920, bitrate:5000000, fps:30 },
     full: { edge:Infinity, bitrate:8000000, fps:30 }
   };
@@ -198,7 +198,7 @@
     // Serialize changes: rotation, quality selection and still transfers can overlap.
     qualityQueue = qualityQueue.catch(() => {}).then(async () => {
       if (!peer || sender.track?.readyState !== "live") return;
-      const profile = qualityMode === "auto" ? [{edge:960,bitrate:850000,fps:24},{edge:1280,bitrate:2300000,fps:30},{edge:1920,bitrate:4500000,fps:30}][autoTier] : QUALITY[qualityMode];
+      const profile = qualityMode === "auto" ? [{edge:640,bitrate:400000,fps:20},{edge:960,bitrate:850000,fps:24},{edge:1280,bitrate:1700000,fps:30},{edge:1920,bitrate:3500000,fps:30}][autoTier] : QUALITY[qualityMode];
       const settings = sender.track.getSettings?.() || {};
       const edge = Math.max(preview.videoWidth || settings.width || 1920, preview.videoHeight || settings.height || 1080);
       const scale = Math.max(1, edge / profile.edge);
@@ -364,6 +364,7 @@
       await configureCameraTools();wakeScreen();
       const iceServers=await signaling.iceServers();
       if(ticket!==generation)return;
+      autoTier = navigator.connection?.type === "cellular" || /^(slow-2g|2g|3g)$/.test(navigator.connection?.effectiveType || "") ? 0 : 1;
       peer = new RTCPeerConnection({ iceServers });
       const fast = data.signalingVersion === 2;
       if (fast) signal = signaling.create(peer, ref, "phone");
@@ -374,7 +375,7 @@
           clearTimeout(connectTimer);
           signal?.close(); unsubscribe?.(); unsubscribe = null;
           connecting = false; recovering=false;
-          tools.hidden=false;startStats();wakeScreen();
+          tools.hidden=false;startStats();tunePreview(peer.getSenders().find(s=>s.track?.kind==="video"));wakeScreen();
           start.hidden = true; flip.hidden = stop.hidden = false;
           document.getElementById("phoneZoomControl").hidden = false;
           sendState({ type:"zoom-state", zoom, digital:Number(area.style.getPropertyValue("--camera-digital-zoom")) || 1, max:Number(zoomInput.max) });
@@ -391,6 +392,7 @@
             else if(data.type === "camera-disconnect") cleanup("Photobooth disconnected.");
             else if (data.type === "capture" && typeof data.id === "string") sendPhoto(data.id);
             else if (data.type === "mirror-state" && typeof data.enabled === "boolean") applyMirror(data.enabled);
+            else if(data.type === "preview-health") {receiverHealth={at:performance.now(),delay:Number.isFinite(data.delay)&&data.delay>=0?data.delay:null,loss:Number.isFinite(data.loss)&&data.loss>=0&&data.loss<=1?data.loss:null};}
             else if (data.type === "camera-quality" && Object.hasOwn(QUALITY, data.mode)) { qualityMode = data.mode; const sender=peer?.getSenders().find(s => s.track?.kind === "video");const track=sender?.track; const caps=cameraCaps(); if(track&&caps.frameRate?.max>=30){track.applyConstraints({frameRate:{ideal:qualityMode==="fluid"?Math.min(60,caps.frameRate.max):30}}).catch(()=>{}).finally(()=>tunePreview(sender));}else tunePreview(sender); }
             else if (data.type === "countdown" && Number.isFinite(data.shot) && Number.isFinite(data.total)) {
               zoomInput.disabled = mirror.disabled = true;

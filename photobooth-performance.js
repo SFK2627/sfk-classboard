@@ -22,19 +22,25 @@
     const rtt = finite(pair?.currentRoundTripTime) ?? finite(remote?.roundTripTime);
     const bandwidth = finite(pair?.availableOutgoingBitrate);
     const bitrate = dt > 0 && bytes >= previous.bytes ? (bytes - previous.bytes) * 8 / dt : null;
+    const emitted=video.jitterBufferEmittedCount, buffer=video.jitterBufferDelay;
+    const bufferDelay=direction==='in' && dt>0 && emitted>previous.emitted && buffer>=previous.buffer ? (buffer-previous.buffer)/(emitted-previous.emitted) : null;
     const path = pair ? [stats.get(pair.localCandidateId)?.candidateType, stats.get(pair.remoteCandidateId)?.candidateType].includes('relay') ? 'Relay' : 'Direct' : null;
-    return { id:video.id, timestamp:video.timestamp, bytes, frames, packets, lost, loss, fps, rtt, bandwidth, bitrate, width:finite(video.frameWidth), height:finite(video.frameHeight), path, limited:video.qualityLimitationReason };
+    return { id:video.id, timestamp:video.timestamp, bytes, frames, packets, lost, loss, fps, rtt, bandwidth, bitrate, emitted, buffer, bufferDelay, width:finite(video.frameWidth), height:finite(video.frameHeight), path, limited:video.qualityLimitationReason };
   }
   function nextTier(current, goodCount, s) {
-    const bad = (s.bandwidth !== null && s.bandwidth < 1500000) || (s.rtt !== null && s.rtt > .32) || (s.loss !== null && s.loss > .055) || s.limited === 'cpu';
-    const good = s.bandwidth !== null && s.bandwidth > (current === 0 ? 2300000 : 4800000) && (s.rtt === null || s.rtt < .18) && (s.loss === null || s.loss < .015) && s.limited !== 'cpu';
-    if (bad) return {tier:Math.max(0,current-1),good:0};
-    const n = good ? goodCount+1 : 0;
-    return n >= 4 ? {tier:Math.min(2,current+1),good:0} : {tier:current,good:n};
+    const thresholds=[0,650000,1400000,3000000], raise=[950000,1900000,4200000,Infinity];
+    const delay=s.receiverDelay ?? s.bufferDelay;
+    const severe=(delay != null && delay>.24) || (s.loss != null && s.loss>.10) || (s.bandwidth != null && s.bandwidth<450000);
+    const bad=severe || (s.bandwidth != null && s.bandwidth<thresholds[current]) || (delay != null && delay>.12) || (s.loss != null && s.loss>.035) || s.limited==='cpu';
+    if(bad) return {tier:Math.max(0,current-(severe?2:1)),good:0};
+    // RTT alone is not congestion; a stable distant relay may still support HD.
+    const good=s.bandwidth != null && s.bandwidth>raise[current] && (delay==null || delay<.08) && (s.loss==null || s.loss<.015) && s.limited!=='cpu';
+    const n=good?goodCount+1:0;
+    return n>=6?{tier:Math.min(3,current+1),good:0}:{tier:current,good:n};
   }
   function label(s) {
     if (!s) return 'Measuring connection…';
-    return [s.width && s.height ? `${s.width}×${s.height}` : null, s.fps !== null ? `${Math.round(s.fps)} FPS` : null, s.rtt !== null ? `${Math.round(s.rtt*1000)} ms RTT` : null, s.path].filter(Boolean).join(' · ') || 'Measuring connection…';
+    return [s.width && s.height ? `${s.width}×${s.height}` : null, s.fps !== null ? `${Math.round(s.fps)} FPS` : null, s.rtt !== null ? `${Math.round(s.rtt*1000)} ms RTT` : null, s.bufferDelay != null ? `${Math.round(s.bufferDelay*1000)} ms buffer` : null, s.path].filter(Boolean).join(' · ') || 'Measuring connection…';
   }
   window.SFKPhotoPerformance = {sample,nextTier,label};
 })();
