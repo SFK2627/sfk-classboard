@@ -140,3 +140,5 @@ body.is-connected .phoneActions .secondary { font-size: 12px; gap: 4px; padding-
 #phoneExposurePanel input {flex:1;min-width:0;accent-color:#f3c16b}
 #phoneFocusMark {position:absolute;z-index:3;width:36px;height:36px;border:2px solid #ffe09c;border-radius:7px;transform:translate(-50%,-50%);pointer-events:none}
 .phoneApp.is-tiny:not(.is-wide) #phoneCameraTools {display:none}
+
+#phoneOrientationMode{white-space:nowrap;text-transform:capitalize;flex:none}#phoneOrientationMode.orientationMismatch{border-color:#ffb068;color:#ffb068}.phoneApp.is-tiny:not(.is-wide) #phoneCameraTools{display:flex}.phoneApp.is-tiny:not(.is-wide) #phoneNetworkStats,.phoneApp.is-tiny:not(.is-wide) #phoneLight,.phoneApp.is-tiny:not(.is-wide) #phoneExposureToggle{display:none}

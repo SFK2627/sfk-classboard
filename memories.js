@@ -180,6 +180,7 @@ const photoBoothState = {
   theme: "feast-faustina",
   themeVariant: "premium",
   classicOrientation: loadClassicSetting("orientation", ["auto","portrait","landscape"], "auto"),
+  classicStyle: loadClassicSetting("style", ["original","premium"], "premium"),
   classicPalette: loadClassicSetting("palette", Object.keys(window.SFKClassicStudio.palettes), "ivory"),
   palette: loadPhotoboothFeastPalette(),
   feastOrientation: loadPhotoboothFeastOrientation(),
@@ -6972,7 +6973,7 @@ function syncPhotoboothMobileUi() {
   if (filterMeta) filterMeta.textContent = `${meta.label} • ${strength}%`;
   if (strengthMeta) strengthMeta.textContent = `${meta.label} • ${strength}%`;
   const paletteLabel = document.getElementById("mobilePhotoboothPaletteLabel");
-  if (paletteLabel) paletteLabel.textContent = photoBoothState.theme === "classic" ? window.SFKClassicStudio.palettes[photoBoothState.classicPalette].label : (FEAST_PALETTES[photoBoothState.palette] || FEAST_PALETTES.pink).label.split(" ")[0];
+  if (paletteLabel) paletteLabel.textContent = photoBoothState.theme === "classic" ? (photoBoothState.classicStyle==="original"?"Classic Original":window.SFKClassicStudio.palettes[photoBoothState.classicPalette].label) : (FEAST_PALETTES[photoBoothState.palette] || FEAST_PALETTES.pink).label.split(" ")[0];
   document.getElementById("mobilePhotoboothPalette")?.removeAttribute("hidden");
   const mobileOrientation = document.getElementById("photoboothMobileOrientationGroup");
   if (mobileOrientation) mobileOrientation.hidden = photoBoothState.theme !== "feast-faustina";
@@ -7308,10 +7309,13 @@ function classicOrientation() {
   return video?.videoWidth && video?.videoHeight ? (video.videoWidth >= video.videoHeight ? "landscape" : "portrait") : "portrait";
 }
 function handleClassicSetting(event) {
-  const button=event.target.closest("button[data-classic-orientation],button[data-classic-palette]");
+  const button=event.target.closest("button[data-classic-orientation],button[data-classic-palette],button[data-classic-style]");
   if (!button || photoBoothState.busy) return;
-  const orientation=button.dataset.classicOrientation, palette=button.dataset.classicPalette;
-  if (["auto","portrait","landscape"].includes(orientation)) {
+  const orientation=button.dataset.classicOrientation, palette=button.dataset.classicPalette, style=button.dataset.classicStyle;
+  if (["original","premium"].includes(style)) {
+    photoBoothState.classicStyle=style;
+    try {localStorage.setItem("sfk-classic-style",style);}catch{}
+  } else if (["auto","portrait","landscape"].includes(orientation)) {
     photoBoothState.classicOrientation=orientation;
     try {localStorage.setItem("sfk-classic-orientation",orientation);}catch{}
   } else if (Object.hasOwn(window.SFKClassicStudio.palettes,palette)) {
@@ -7325,16 +7329,17 @@ function updateClassicUi() {
   const classic=photoBoothState.theme === "classic";
   document.querySelectorAll("[data-classic-controls]").forEach(el=>el.hidden=!classic);
   const mobileFeast=document.getElementById("photoboothMobilePaletteOptions");if(mobileFeast) mobileFeast.hidden=classic;
-  document.querySelectorAll("[data-classic-orientation],[data-classic-palette]").forEach(button=>{
-    const active=button.dataset.classicOrientation===photoBoothState.classicOrientation || button.dataset.classicPalette===photoBoothState.classicPalette;
+  document.querySelectorAll("[data-classic-orientation],[data-classic-palette],[data-classic-style]").forEach(button=>{
+    const active=button.dataset.classicOrientation===photoBoothState.classicOrientation || button.dataset.classicPalette===photoBoothState.classicPalette || button.dataset.classicStyle===photoBoothState.classicStyle;
     button.classList.toggle("is-active",active);button.setAttribute("aria-pressed",String(active));
   });
+  document.querySelectorAll(".classicPalettes,[data-classic-palette-label]").forEach(el=>el.hidden=photoBoothState.classicStyle==="original");
   updateClassicPreview();
 }
 function updateClassicPreview() {
   if(photoBoothState.theme!=="classic")return;
-  const plan=window.SFKClassicStudio.plan(photoBoothState.layout,classicOrientation());
-  const key=[photoBoothState.layout,plan.orientation,photoBoothState.classicPalette].join(":");
+  const plan=window.SFKClassicStudio.plan(photoBoothState.layout,classicOrientation(),photoBoothState.classicStyle);
+  const key=[photoBoothState.layout,plan.orientation,photoBoothState.classicPalette,photoBoothState.classicStyle].join(":");
   document.querySelectorAll("canvas[data-classic-preview]").forEach(canvas=>{
     if(canvas.dataset.renderKey===key)return;
     canvas.dataset.renderKey=key;
@@ -7457,7 +7462,7 @@ function syncPhotoboothPhoneFrame() {
   const stage = document.getElementById("photoboothStage");
   if (stage) { stage.classList.add("is-phone-live"); stage.dataset.phoneOrientation = orientation; }
   const text = document.getElementById("photoboothPhoneFrame");
-  if (text) text.textContent = `${w} × ${h} • ${orientation === "portrait" ? "Portrait" : "Landscape"} live`;
+  if (text) { const actual=native||{width:w,height:h}; const ratio=actual.width/actual.height;const label=ratio>=1.12?"Landscape":ratio<=1/1.12?"Portrait":"Square";text.textContent = `${w} × ${h} live • ${actual.width} × ${actual.height} camera • ${label}${native?.orientationReady===false?" · Adjusting orientation":""}`; }
   if (!photoBoothState.busy && !photoBoothState.resultBlob && photoBoothState.feastOrientation !== orientation) {
     photoBoothState.feastOrientation = orientation;
     updatePhotoboothThemeUi();
@@ -7590,7 +7595,7 @@ async function startPhotoboothPhonePairing() {
       },
       onFrame: (frame) => {
         if (attempt !== photoBoothState.pairAttempt || photoBoothState.source !== "phone") return;
-        photoBoothState.phoneNativeFrame = {width:frame.width,height:frame.height};
+        photoBoothState.phoneNativeFrame = {width:frame.width,height:frame.height,orientationReady:frame.orientationReady,requestedOrientation:frame.requestedOrientation};
         syncPhotoboothPhoneFrame();
       },
       onStart: () => {
@@ -7913,7 +7918,7 @@ async function capturePhotoboothFrame(shotIndex = 0) {
       // Preserve the entire frame inside the selected template; only explicit zoom crops.
       const fit = Math.min(targetWidth / cropWidth, targetHeight / cropHeight);
       const dw = cropWidth * fit, dh = cropHeight * fit;
-      ctx.fillStyle = photoBoothState.theme === "classic" ? window.SFKClassicStudio.palettes[photoBoothState.classicPalette].mat : "#111"; ctx.fillRect(0,0,targetWidth,targetHeight);
+      ctx.fillStyle = photoBoothState.theme === "classic" ? (photoBoothState.classicStyle==="original"?"#fffdf5":window.SFKClassicStudio.palettes[photoBoothState.classicPalette].mat) : "#111"; ctx.fillRect(0,0,targetWidth,targetHeight);
       ctx.drawImage(photo,(width-cropWidth)/2,(height-cropHeight)/2,cropWidth,cropHeight,(targetWidth-dw)/2,(targetHeight-dh)/2,dw,dh);
     } else {
       if (cropWidth / cropHeight > slotRatio) cropWidth = cropHeight * slotRatio;
@@ -7942,6 +7947,11 @@ async function startPhotoboothCaptureSequence({ fromPhone = false } = {}) {
   if (photoBoothState.source === "phone" && !window.SFKPhoneCamera?.connected) {
     setPhotoboothStatus("Wait for the phone to connect before taking photos.", true);
     if (fromPhone) window.SFKPhoneCamera?.sendControl({ type:"session-unavailable" });
+    return;
+  }
+  if (photoBoothState.source === "phone" && photoBoothState.phoneNativeFrame?.orientationReady === false) {
+    setPhotoboothStatus("Phone camera orientation is not ready. Check the phone preview or select Native on the phone.",true);
+    if(fromPhone)window.SFKPhoneCamera?.sendControl({type:"session-unavailable"});
     return;
   }
   if (photoBoothState.resultBlob) resetPhotoboothResult({ keepCamera:true, quiet:true });
@@ -8009,7 +8019,7 @@ function drawPhotoboothCover(ctx, source, x, y, width, height) {
 
 function getPhotoboothCanvasPlan(layout, theme = photoBoothState.theme) {
   if (theme === "feast-faustina") return getFeastFaustinaCanvasPlan(layout, photoBoothState.feastOrientation);
-  return window.SFKClassicStudio.plan(layout, classicOrientation());
+  return window.SFKClassicStudio.plan(layout, classicOrientation(),photoBoothState.classicStyle);
 }
 
 function getFeastFaustinaCanvasPlan(layout, orientation = "landscape") {

@@ -74,7 +74,7 @@
         pending.resolve(blob);
         try { session.channel.send(JSON.stringify({ type:"photo-ack", id:message.id })); } catch {}
       } else if (message.type === "photo-error") {
-        failPending(session, "The phone could not take a photo. Please try again.");
+        failPending(session, message.reason === "orientation" ? "Phone orientation changed during capture. Keep the phone steady until the session finishes and try again." : "The phone could not take a photo. Please try again.");
       }
       return;
     }

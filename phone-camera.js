@@ -38,17 +38,17 @@
     const advanced={};
     if(caps.focusMode?.includes?.("continuous"))advanced.focusMode="continuous";
     if(caps.exposureMode?.includes?.("continuous"))advanced.exposureMode="continuous";
-    if(Object.keys(advanced).length)try{await track.applyConstraints({advanced:[advanced]});}catch{}
+    if(Object.keys(advanced).length)try{await applyCameraConstraints(track,{advanced:[advanced]});}catch{}
   }
-  light.addEventListener("click",async()=>{const track=videoTrack();if(!track||busy||sessionActive)return;const next=light.getAttribute("aria-pressed")!=="true";try{await track.applyConstraints({advanced:[{torch:next}]});light.setAttribute("aria-pressed",String(track.getSettings?.().torch??next));}catch{say("Flashlight unavailable on this camera.",true);}});
+  light.addEventListener("click",async()=>{const track=videoTrack();if(!track||busy||sessionActive)return;const next=light.getAttribute("aria-pressed")!=="true";try{await applyCameraConstraints(track,{advanced:[{torch:next}]});light.setAttribute("aria-pressed",String(track.getSettings?.().torch??next));}catch{say("Flashlight unavailable on this camera.",true);}});
   evButton.addEventListener("click",()=>{evPanel.hidden=!evPanel.hidden;evButton.setAttribute("aria-expanded",String(!evPanel.hidden));});
-  evInput.addEventListener("change",async()=>{if(busy||sessionActive)return;try{await videoTrack()?.applyConstraints({advanced:[{exposureCompensation:Number(evInput.value)}]});}catch{say("Exposure adjustment unavailable.",true);}});
+  evInput.addEventListener("change",async()=>{if(busy||sessionActive)return;try{await applyCameraConstraints(videoTrack(),{advanced:[{exposureCompensation:Number(evInput.value)}]});}catch{say("Exposure adjustment unavailable.",true);}});
   preview.addEventListener("click",async event=>{
     const track=videoTrack(), caps=cameraCaps();if(!track||busy||sessionActive||!(caps.pointsOfInterest || navigator.mediaDevices?.getSupportedConstraints?.().pointsOfInterest))return;
     const r=preview.getBoundingClientRect(), fit=Math.min(r.width/preview.videoWidth,r.height/preview.videoHeight), w=preview.videoWidth*fit,h=preview.videoHeight*fit;
     let x=(event.clientX-r.left-(r.width-w)/2)/w,y=(event.clientY-r.top-(r.height-h)/2)/h;
     if(x<0||x>1||y<0||y>1)return;if(mirrored)x=1-x;
-    try {await track.applyConstraints({advanced:[{pointsOfInterest:[{x,y}],...(caps.focusMode?.includes?.("single-shot")?{focusMode:"single-shot"}:{})}]});
+    try {await applyCameraConstraints(track,{advanced:[{pointsOfInterest:[{x,y}],...(caps.focusMode?.includes?.("single-shot")?{focusMode:"single-shot"}:{})}]});
       const a=area.getBoundingClientRect();focusMark.style.left=`${event.clientX-a.left}px`;focusMark.style.top=`${event.clientY-a.top}px`;focusMark.hidden=false;clearTimeout(focusTimer);focusTimer=setTimeout(()=>focusMark.hidden=true,650);
     }catch{}
   });
@@ -133,13 +133,14 @@
     document.body.classList.toggle("is-connected", connected);
     capture.hidden = mirror.hidden = !connected;
     mirror.disabled = !connected || sessionActive || busy;
+    orientationButton.disabled=!connected||sessionActive||busy;
     fitVisibleViewport();
-    capture.disabled = !connected || !sessionReady || sessionActive || peer?.connectionState === "disconnected" || peer?.connectionState === "failed";
+    capture.disabled = !connected || !sessionReady || sessionActive || rotationPending || !frameMatches() || peer?.connectionState === "disconnected" || peer?.connectionState === "failed";
     capture.textContent = `📸 ${label}`;
     capture.setAttribute("aria-label", label);
   }
   function requestSession() {
-    if (!sessionReady || sessionActive || busy || channel?.readyState !== "open") return;
+    if (!sessionReady || sessionActive || busy || rotationPending || !frameMatches() || channel?.readyState !== "open") return;
     sessionActive = true;
     updateCaptureButton();
     say("Starting photo session…");
@@ -158,7 +159,7 @@
     const range = track.getCapabilities?.().zoom;
     let digital = zoom;
     if (range && Number.isFinite(range.min) && Number.isFinite(range.max) && track.applyConstraints) {
-      try { await track.applyConstraints({ advanced:[{ zoom:Math.max(range.min, Math.min(range.max, zoom)) }] }); digital = 1; }
+      try { await applyCameraConstraints(track,{ advanced:[{ zoom:Math.max(range.min, Math.min(range.max, zoom)) }] }); digital = 1; }
       catch { digital = zoom; }
     }
     area.style.setProperty("--camera-digital-zoom", String(digital));
@@ -181,17 +182,117 @@
   };
   let qualityMode = "auto", qualityQueue = Promise.resolve(), photoLimited = false;
   let lastFrameKey = "", frameTimer;
+  let rotationTimer, rotationQueue=Promise.resolve(), rotationVersion=0, rotationPending=false, requestedOrientation=null;
+  let orientationMode="auto";
+  const orientationButton=document.getElementById("phoneOrientationMode");
+  function screenShape() {
+    const type=screen.orientation?.type;
+    if(type?.startsWith("landscape"))return "landscape";
+    if(type?.startsWith("portrait"))return "portrait";
+    if(typeof window.orientation === "number")return Math.abs(window.orientation)%180===90?"landscape":"portrait";
+    return matchMedia("(orientation: landscape)").matches?"landscape":"portrait";
+  }
+  function frameShape(w,h){return w>0&&h>0?(w/h>=1.12?"landscape":h/w>=1.12?"portrait":"square"):null;}
+  function wantedShape(){return orientationMode==="auto"?screenShape():orientationMode==="native"?null:orientationMode;}
+  function frameMatches(){const wanted=wantedShape();return Boolean(preview.videoWidth&&preview.videoHeight&&(!wanted||frameShape(preview.videoWidth,preview.videoHeight)===wanted));}
+  function cameraProfile(shape){
+    const fps=qualityMode==="fluid"?60:30;
+    if(!shape)return {width:{ideal:1920},height:{},aspectRatio:{},frameRate:{ideal:fps},...(navigator.mediaDevices?.getSupportedConstraints?.().resizeMode?{resizeMode:{ideal:"none"}}:{})};
+    const portrait=shape==="portrait";
+    return {width:{ideal:portrait?1080:1920},height:{ideal:portrait?1920:1080},aspectRatio:{ideal:portrait?9/16:16/9},frameRate:{ideal:fps},...(navigator.mediaDevices?.getSupportedConstraints?.().resizeMode?{resizeMode:{ideal:"none"}}:{})};
+  }
+  function cameraRequest(facing){return {video:{facingMode:{ideal:facing},...cameraProfile(wantedShape())},audio:false};}
+  // applyConstraints replaces the previous constraint set. Preserve the camera shape and controls.
+  const cameraQueues=new WeakMap();
+  function applyCameraConstraints(track,patch){
+    if(!track)return Promise.resolve();
+    const task=(cameraQueues.get(track)||Promise.resolve()).catch(()=>{}).then(()=>{
+      if(track.readyState!=="live")return;
+      const prior=track.getConstraints?.()||{}, next={...prior,...patch};
+      if(patch.advanced){const controls=Object.assign({},...(prior.advanced||[]),...patch.advanced);next.advanced=Object.entries(controls).map(([k,v])=>({[k]:v}));}
+      return track.applyConstraints(next);
+    });cameraQueues.set(track,task);return task;
+  }
+  const wait=ms=>new Promise(r=>setTimeout(r,ms));
+  async function settleFrame(shape,version,ms=900){const until=performance.now()+ms;while(version===rotationVersion&&performance.now()<until){if(!shape||frameShape(preview.videoWidth,preview.videoHeight)===shape)return true;await wait(70);}return version===rotationVersion&&frameMatches();}
+  function updateOrientationBadge(){
+    const actual=frameShape(preview.videoWidth,preview.videoHeight), wanted=wantedShape();
+    orientationButton.textContent=orientationMode==="auto"?`Auto · ${actual||"…"}`:orientationMode==="native"?"Native":orientationMode;
+    orientationButton.title=rotationPending?"Adjusting camera orientation":wanted&&actual!==wanted?`Requested ${wanted}; camera sends ${actual||"no frame"}. Tap to change mode.`:"Tap to switch camera orientation mode";
+    orientationButton.setAttribute("aria-label",orientationButton.title);
+    orientationButton.classList.toggle("orientationMismatch",Boolean(wanted&&actual&&actual!==wanted));
+  }
+  async function reopenForOrientation(shape,version){
+    if(!shape||busy||sessionActive||!peer||version!==rotationVersion)return false;
+    const current=peer, original=stream, sender=current.getSenders().find(s=>s.track?.kind==="video");
+    if(!sender)return false;
+    let replacement,probe;
+    try{
+      replacement=await navigator.mediaDevices.getUserMedia(cameraRequest(mode));
+      if(version!==rotationVersion||peer!==current||stream!==original)return false;
+      probe=document.createElement("video");probe.muted=true;probe.playsInline=true;probe.srcObject=replacement;
+      await Promise.race([probe.play(),wait(1200)]);
+      const end=performance.now()+850;
+      while(version===rotationVersion&&performance.now()<end&&frameShape(probe.videoWidth,probe.videoHeight)!==shape)await wait(70);
+      if(version!==rotationVersion||peer!==current||stream!==original||busy||sessionActive||frameShape(probe.videoWidth,probe.videoHeight)!==shape)return false;
+      const track=replacement.getVideoTracks()[0];
+      await sender.replaceTrack(track);
+      if(peer!==current||stream!==original){return false;}
+      stream=replacement;replacement=null;preview.srcObject=stream;
+      original?.getTracks().forEach(t=>t.stop());
+      await preview.play().catch(()=>{});
+      await configureCameraTools();await applyZoom(zoom).catch(()=>{});await tunePreview(sender);
+      return frameMatches();
+    }catch{return false;}
+    finally{if(probe){probe.pause();probe.srcObject=null;}replacement?.getTracks().forEach(t=>t.stop());}
+  }
+  function queueOrientation(force=false){
+    const shape=wantedShape();
+    if(!videoTrack()||(!force&&shape===requestedOrientation))return;
+    requestedOrientation=shape;const version=++rotationVersion;clearTimeout(rotationTimer);
+    rotationPending=true;updateOrientationBadge();updateCaptureButton();reportFrame(true);
+    rotationTimer=setTimeout(()=>{
+      rotationQueue=rotationQueue.catch(()=>{}).then(async()=>{
+        if(version!==rotationVersion||!videoTrack())return;
+        const track=videoTrack();
+        try{
+          // Allow the browser's native camera rotation first, without touching WebRTC.
+          if(!force)await settleFrame(shape,version,350);
+          if(version!==rotationVersion)return;
+          await applyCameraConstraints(track,cameraProfile(shape)).catch(()=>{});
+          if(await settleFrame(shape,version,850))return;
+          if(version!==rotationVersion||!shape)return;
+          // Ask for a genuinely wide/tall native frame, never stretch or rotate an upright image.
+          const range=shape==="landscape"?{min:1.2}:{max:0.83};
+          await applyCameraConstraints(track,{...cameraProfile(shape),aspectRatio:{...range,ideal:shape==="landscape"?16/9:9/16}}).catch(()=>{});
+          await settleFrame(shape,version,1000);
+          // Do not leave a hard aspect ratio constraint active across later rotations.
+          if(version===rotationVersion&&!frameMatches()){await applyCameraConstraints(track,cameraProfile(shape)).catch(()=>{});if(!frameMatches())await reopenForOrientation(shape,version);}
+        }finally{
+          if(version===rotationVersion){rotationPending=false;updateOrientationBadge();reportFrame(true);updateCaptureButton();if(!frameMatches()&&!sessionActive)say(`Camera sends ${frameShape(preview.videoWidth,preview.videoHeight)||"no frame"}. Rotate again, unlock rotation, or tap Auto to select Native.`,true);else if(sessionReady&&!sessionActive&&!busy)say("Connected • Ready to take photos");}
+        }
+      });
+    },160);
+  }
+  function onScreenRotation(){queueOrientation();}
+  window.addEventListener("orientationchange",onScreenRotation);
+  window.addEventListener("resize",onScreenRotation,{passive:true});
+  screen.orientation?.addEventListener?.("change",onScreenRotation);
+  orientationButton.addEventListener("click",()=>{if(sessionActive||busy)return;const modes=["auto","landscape","portrait","native"];orientationMode=modes[(modes.indexOf(orientationMode)+1)%modes.length];queueOrientation(true);});
+
   function reportFrame(force = false) {
     const width = preview.videoWidth, height = preview.videoHeight;
     if (!width || !height) return;
-    const key = `${width}x${height}`;
+    updateOrientationBadge();
+    const wanted=wantedShape(), actual=frameShape(width,height), ready=!rotationPending&&frameMatches();
+    const key = `${width}x${height}:${wanted}:${ready}`;
     if (!force && key === lastFrameKey) return;
-    if (sendState({type:"camera-frame", width, height, orientation:width >= height ? "landscape" : "portrait"})) {
+    if (sendState({type:"camera-frame", width, height, orientation:actual, requestedOrientation:wanted, orientationReady:ready})) {
       lastFrameKey = key;
       if (!busy) tunePreview(peer?.getSenders().find(s => s.track?.kind === "video"));
     }
   }
-  preview.addEventListener("resize", () => reportFrame());
+  preview.addEventListener("resize", () => {reportFrame();updateCaptureButton();if(!rotationPending&&videoTrack()&&!sessionActive&&!busy&&!frameMatches()&&requestedOrientation!==wantedShape())queueOrientation();});
   preview.addEventListener("loadedmetadata", () => reportFrame());
   async function tunePreview(sender) {
     if (!sender) return;
@@ -227,7 +328,7 @@
     });
   }
   function cleanup(message = "Disconnected.") {
-    generation++;recovering=false;recoveryKey=null;clearTimeout(recoveryTimer);recoveryTimer=null;clearInterval(statsTimer);clearTimeout(focusTimer);tools.hidden=true;evPanel.hidden=true;focusMark.hidden=true;
+    generation++;rotationVersion++;clearTimeout(rotationTimer);rotationPending=false;requestedOrientation=null;recovering=false;recoveryKey=null;clearTimeout(recoveryTimer);recoveryTimer=null;clearInterval(statsTimer);clearTimeout(focusTimer);tools.hidden=true;evPanel.hidden=true;focusMark.hidden=true;
     wakeLock?.release().catch(()=>{});wakeLock=null;
 
     clearTimeout(zoomTimer);
@@ -263,6 +364,7 @@
   async function takePhoto() {
     const track = stream?.getVideoTracks()[0];
     if (!track || track.readyState !== "live" || !preview.videoWidth || !preview.videoHeight) throw new Error("Camera image not ready.");
+    if(rotationPending||!frameMatches())throw new Error("Camera orientation is still changing. Rotate back or retry after the preview is ready.");
     // Use the current full-size camera frame; do not pause or reconfigure the camera for each shot.
     const scale = Math.min(1, 1920 / Math.max(preview.videoWidth, preview.videoHeight));
     const width = Math.max(1,Math.round(preview.videoWidth*scale)), height = Math.max(1,Math.round(preview.videoHeight*scale));
@@ -332,7 +434,7 @@
       say("Photo received • Get ready for the next shot");
       console.info("Photobooth phone capture and transfer", { bytes:blob.size, captureMs, transferMs:Math.round(performance.now()-startedAt-captureMs) });
     } catch (error) {
-      if (channel===photoChannel && channel?.readyState === "open") sendState({ type: "photo-error", id });
+      if (channel===photoChannel && channel?.readyState === "open") sendState({ type: "photo-error", id, reason:rotationPending||!frameMatches()?"orientation":"capture" });
       countdown.hidden = true;
       if (channel===photoChannel && channel?.readyState === "open") say(error.message || "Could not take photo.", true);
     } finally {
@@ -354,10 +456,11 @@
       say("Starting camera…");
       const data = initialRoom;
       if (!data?.offer || data.answer || !data.expiresAt || data.expiresAt.toMillis() < Date.now()) throw new Error("This code has expired or was already used. Generate a new code on the photobooth screen.");
-      if (!reuse || !videoTrack() || videoTrack().readyState !== "live") stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: mode }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate:{ideal:30} }, audio: false });
+      if (!reuse || !videoTrack() || videoTrack().readyState !== "live") stream = await navigator.mediaDevices.getUserMedia(cameraRequest(mode));
       if(ticket!==generation){stream?.getTracks().forEach(t=>t.stop());return;}
       preview.srcObject = stream;
       await preview.play();
+      queueOrientation(true);
       area.classList.add("is-live");
       // Initial local default; the connected booth supplies the shared mirror state.
       if(!reuse) {applyMirror(mode === "user");configureZoom();}
@@ -393,14 +496,14 @@
             else if (data.type === "capture" && typeof data.id === "string") sendPhoto(data.id);
             else if (data.type === "mirror-state" && typeof data.enabled === "boolean") applyMirror(data.enabled);
             else if(data.type === "preview-health") {receiverHealth={at:performance.now(),delay:Number.isFinite(data.delay)&&data.delay>=0?data.delay:null,loss:Number.isFinite(data.loss)&&data.loss>=0&&data.loss<=1?data.loss:null};}
-            else if (data.type === "camera-quality" && Object.hasOwn(QUALITY, data.mode)) { qualityMode = data.mode; const sender=peer?.getSenders().find(s => s.track?.kind === "video");const track=sender?.track; const caps=cameraCaps(); if(track&&caps.frameRate?.max>=30){track.applyConstraints({frameRate:{ideal:qualityMode==="fluid"?Math.min(60,caps.frameRate.max):30}}).catch(()=>{}).finally(()=>tunePreview(sender));}else tunePreview(sender); }
+            else if (data.type === "camera-quality" && Object.hasOwn(QUALITY, data.mode)) { qualityMode = data.mode; const sender=peer?.getSenders().find(s => s.track?.kind === "video");const track=sender?.track; const caps=cameraCaps(); if(track&&caps.frameRate?.max>=30){applyCameraConstraints(track,{frameRate:{ideal:qualityMode==="fluid"?Math.min(60,caps.frameRate.max):30}}).catch(()=>{}).finally(()=>tunePreview(sender));}else tunePreview(sender); }
             else if (data.type === "countdown" && Number.isFinite(data.shot) && Number.isFinite(data.total)) {
               zoomInput.disabled = mirror.disabled = true;
               showCountdown(data.value, `Photo ${data.shot} of ${data.total}`);
               say(`Photo ${data.shot}/${data.total}: ${data.value === "SMILE" ? "Smile!" : "Get ready!"}`);
             } else if (data.type === "session-ready") {
               sessionReady = true;
-              if (!sessionActive) { updateCaptureButton(); say("Connected • Ready to take photos"); }
+              if (!sessionActive) { updateCaptureButton(); if(frameMatches()&&!rotationPending)say("Connected • Ready to take photos"); }
             } else if (data.type === "session-start" || data.type === "session-busy") {
               sessionActive = true;
               zoomInput.disabled = flip.disabled = mirror.disabled = true;
@@ -468,7 +571,7 @@
     flip.disabled = true;
     const next = mode === "environment" ? "user" : "environment";
     try {
-      const replacement = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: next }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate:{ideal:30} }, audio: false });
+      const replacement = await navigator.mediaDevices.getUserMedia(cameraRequest(next));
       const sender = peer.getSenders().find((item) => item.track?.kind === "video");
       if (!sender) throw new Error("Video connection unavailable.");
       await sender.replaceTrack(replacement.getVideoTracks()[0]);
@@ -477,6 +580,7 @@
       preview.srcObject = stream;
       await preview.play();
       mode = next;
+      queueOrientation(true);
       configureZoom();
       await configureCameraTools();
       await tunePreview(sender);

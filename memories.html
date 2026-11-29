@@ -16,7 +16,7 @@
   <link rel="apple-touch-icon" href="icons/icon-192.png?v=14" />
   <link rel="stylesheet" href="memories.css?v=83-phone-hd-orientation" />
   <script src="orientation-lock.js?v=photobooth-landscape-v7" defer></script>
-  <link rel="stylesheet" href="photobooth-studio.css?v=1" />
+  <link rel="stylesheet" href="photobooth-studio.css?v=3-classic" />
 </head>
 <body>
   <header class="memoryTopbar">
@@ -295,7 +295,7 @@
                   <button type="button" data-mobile-layout="grid4"><span class="boothLayoutIcon grid4"><i></i><i></i><i></i><i></i></span><b>2 × 2</b></button>
                   <button type="button" data-mobile-layout="strip4"><span class="boothLayoutIcon strip4"><i></i><i></i><i></i><i></i></span><b>Strip 4</b></button>
                 </div>
-                <div class="classicControls" data-classic-controls hidden><strong>Classic card orientation</strong><div class="classicOrient" role="group" aria-label="Classic card orientation"><button type="button" data-classic-orientation="auto">Auto</button><button type="button" data-classic-orientation="portrait">Portrait</button><button type="button" data-classic-orientation="landscape">Landscape</button></div></div>
+                <div class="classicControls" data-classic-controls hidden><div class="classicStyle" role="group" aria-label="Classic card design"><button type="button" data-classic-style="original">Classic Original</button><button type="button" data-classic-style="premium">Classic Premium</button></div><strong>Classic card orientation</strong><div class="classicOrient" role="group" aria-label="Classic card orientation"><button type="button" data-classic-orientation="auto">Auto</button><button type="button" data-classic-orientation="portrait">Portrait</button><button type="button" data-classic-orientation="landscape">Landscape</button></div></div>
                 <div id="photoboothMobileOrientationGroup" class="photoboothMobileOrientationGroup">
                   <strong>Feast Day photocard shape</strong>
                   <div id="photoboothMobileOrientationOptions" class="photoboothOrientationOptions" aria-label="Feast Day photocard orientation on mobile">
@@ -374,7 +374,7 @@
               <button type="button" data-booth-theme="classic"><b>Classic</b></button>
               <button type="button" data-booth-theme="feast-faustina" class="is-active"><b>Feast Day</b></button>
             </div>
-            <div data-classic-controls class="classicControls classicDesktop" hidden><strong>Card orientation</strong><div class="classicOrient" role="group" aria-label="Classic card orientation"><button type="button" data-classic-orientation="auto">Auto</button><button type="button" data-classic-orientation="portrait">Portrait</button><button type="button" data-classic-orientation="landscape">Landscape</button></div><strong>Gradient collection</strong><div class="classicPalettes"><button type="button" data-classic-palette="ivory"><span class="classicSwatch" style="background:linear-gradient(135deg,#fffdf6,#ddc9a6)"></span>Classic Ivory</button><button type="button" data-classic-palette="gold"><span class="classicSwatch" style="background:linear-gradient(135deg,#37312c,#09090b)"></span>Black &amp; Gold</button><button type="button" data-classic-palette="champagne"><span class="classicSwatch" style="background:linear-gradient(135deg,#fff4ee,#d8b7a8)"></span>Champagne</button><button type="button" data-classic-palette="midnight"><span class="classicSwatch" style="background:linear-gradient(135deg,#324965,#090f24)"></span>Midnight Blue</button><button type="button" data-classic-palette="minimal"><span class="classicSwatch" style="background:linear-gradient(135deg,#ffffff,#dfe3e9)"></span>Pure Minimal</button><button type="button" data-classic-palette="film"><span class="classicSwatch" style="background:linear-gradient(135deg,#f2e3c5,#bfa278)"></span>Vintage Film</button><button type="button" data-classic-palette="signature"><span class="classicSwatch" style="background:linear-gradient(135deg,#3c3521,#090909)"></span>Signature SFK</button></div><div class="classicPreview"><canvas data-classic-preview role="img" aria-label="Selected card design preview with photo placeholders"></canvas><small>Design preview • photo placeholders</small></div></div>
+            <div data-classic-controls class="classicControls classicDesktop" hidden><div class="classicStyle" role="group" aria-label="Classic card design"><button type="button" data-classic-style="original">Classic Original</button><button type="button" data-classic-style="premium">Classic Premium</button></div><strong>Card orientation</strong><div class="classicOrient" role="group" aria-label="Classic card orientation"><button type="button" data-classic-orientation="auto">Auto</button><button type="button" data-classic-orientation="portrait">Portrait</button><button type="button" data-classic-orientation="landscape">Landscape</button></div><strong data-classic-palette-label>Gradient collection</strong><div class="classicPalettes"><button type="button" data-classic-palette="ivory"><span class="classicSwatch" style="background:linear-gradient(135deg,#fffdf6,#ddc9a6)"></span>Classic Ivory</button><button type="button" data-classic-palette="gold"><span class="classicSwatch" style="background:linear-gradient(135deg,#37312c,#09090b)"></span>Black &amp; Gold</button><button type="button" data-classic-palette="champagne"><span class="classicSwatch" style="background:linear-gradient(135deg,#fff4ee,#d8b7a8)"></span>Champagne</button><button type="button" data-classic-palette="midnight"><span class="classicSwatch" style="background:linear-gradient(135deg,#324965,#090f24)"></span>Midnight Blue</button><button type="button" data-classic-palette="minimal"><span class="classicSwatch" style="background:linear-gradient(135deg,#ffffff,#dfe3e9)"></span>Pure Minimal</button><button type="button" data-classic-palette="film"><span class="classicSwatch" style="background:linear-gradient(135deg,#f2e3c5,#bfa278)"></span>Vintage Film</button><button type="button" data-classic-palette="signature"><span class="classicSwatch" style="background:linear-gradient(135deg,#3c3521,#090909)"></span>Signature SFK</button></div><div class="classicPreview"><canvas data-classic-preview role="img" aria-label="Selected card design preview with photo placeholders"></canvas><small>Design preview • photo placeholders</small></div></div>
             <div id="photoboothFeastTemplateGroup" class="photoboothSubtemplateGroup" aria-label="Feast Day sub-templates">
               <div class="photoboothSubtemplateHead"><strong>Photocard shape</strong><small>Choose landscape or portrait output. You can hold the phone either way.</small></div>
               <div id="photoboothFeastOrientationOptions" class="photoboothOrientationOptions" aria-label="Feast Day photocard orientation">
@@ -593,8 +593,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
   <script src="photobooth-signaling.js?v=9-phone-hd-orientation"></script>
   <script src="photobooth-performance.js?v=2"></script>
-  <script src="photobooth-remote.js?v=12-studio"></script>
-  <script src="photobooth-studio.js?v=2-true-landscape"></script>
-  <script src="memories.js?v=feast-photocard-v18-true-landscape"></script>
+  <script src="photobooth-remote.js?v=13-native-classic"></script>
+  <script src="photobooth-studio.js?v=3-classic"></script>
+  <script src="memories.js?v=feast-photocard-v19-native-classic"></script>
 </body>
 </html>
