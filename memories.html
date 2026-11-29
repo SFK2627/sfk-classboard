@@ -454,7 +454,7 @@
           <section class="photoboothSettingsPanel photoboothCameraPanel" data-booth-panel="camera">
             <div class="photoboothControlHeading"><strong>Camera settings</strong><small>Set the timer and your preview preferences.</small></div>
           <div class="photoboothSourcePicker" role="group" aria-label="Camera source"><button id="photoboothUseWebcam" type="button" class="is-active" aria-pressed="true">▣ This device</button><button id="photoboothUsePhone" type="button" aria-pressed="false">▣ Phone camera</button></div>
-          <div id="photoboothPhoneSettings" class="photoboothPhoneSettings" hidden><p id="photoboothPairStatus" role="status" aria-live="polite">Select Phone camera to pair.</p><div class="photoboothPhoneActions"><button id="photoboothCopyPairLink" type="button" disabled>Copy link</button><button id="photoboothNewPairCode" type="button">New QR code</button></div><small>Both devices need internet and HTTPS. If connection stalls, try the same Wi-Fi.</small></div>
+          <div id="photoboothPhoneSettings" class="photoboothPhoneSettings" hidden><p id="photoboothPairStatus" role="status" aria-live="polite">Select Phone camera to pair.</p><div class="photoboothPhoneActions"><button id="photoboothCopyPairLink" type="button" disabled>Copy link</button><button id="photoboothNewPairCode" type="button">New QR code</button></div><small>Both devices need internet and HTTPS. Different networks work when WebRTC can connect; restricted networks may require a TURN relay.</small></div>
           <section class="photoboothControlGroup photoboothCompactSettings">
             <label>Timer
               <select id="photoboothTimer">
@@ -583,10 +583,11 @@
   <script src="firebase-config.js?v=phone-login-v8"></script>
   <script src="auth.js?v=phone-login-v8"></script>
   <script src="firebase-adapter.js?v=media-fix-v8"></script>
-  <script src="app-presence.js?v=v551-whole-app-active"></script>
+
   <script src="pwa.js?v=media-fix-v8"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
-  <script src="photobooth-remote.js?v=5-smooth-camera"></script>
-  <script src="memories.js?v=feast-photocard-v12-smooth-camera"></script>
+  <script src="photobooth-signaling.js?v=6-fast-camera"></script>
+  <script src="photobooth-remote.js?v=6-fast-camera"></script>
+  <script src="memories.js?v=feast-photocard-v13-fast-camera"></script>
 </body>
 </html>

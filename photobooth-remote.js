@@ -1,19 +1,9 @@
 /* One-use WebRTC camera room. Firestore carries SDP only; images stay on the peer connection. */
 (() => {
   "use strict";
-  const ICE = window.SFK_PHOTOBOOTH_ICE_SERVERS || [{ urls: "stun:stun.l.google.com:19302" }];
+  const signaling = window.SFKPhotoSignaling;
   const TTL = 15 * 60 * 1000;
   let room = null;
-
-  function waitForIce(peer) {
-    if (peer.iceGatheringState === "complete") return Promise.resolve();
-    return new Promise((resolve) => {
-      const finish = () => { clearTimeout(timer); peer.removeEventListener("icegatheringstatechange", check); resolve(); };
-      const check = () => { if (peer.iceGatheringState === "complete") finish(); };
-      const timer = setTimeout(finish, 12000);
-      peer.addEventListener("icegatheringstatechange", check);
-    });
-  }
 
   function failPending(session, message) {
     if (session.pending) {
@@ -27,9 +17,8 @@
   function refreshPhotoTimeout(session) {
     if (!session.pending) return;
     clearTimeout(session.pending.timer);
-    // A large original still can take longer than 90 seconds on a slow link.
     // Time out only when the camera or transfer has stopped making progress.
-    session.pending.timer = setTimeout(() => failPending(session, "Phone photo stalled. Please check the connection and try again."), 45000);
+    session.pending.timer = setTimeout(() => failPending(session, "Phone photo stalled. Please check the connection and try again."), 18000);
   }
 
   function handleMessage(session, event) {
@@ -88,6 +77,8 @@
     if (!session) return;
     room = null;
     clearTimeout(session.expiryTimer);
+    clearTimeout(session.connectTimer);
+    session.signal?.close();
     failPending(session, "Phone camera disconnected.");
     session.unsubscribe?.();
     try { session.channel?.close(); } catch {}
@@ -105,9 +96,11 @@
     const bytes = new Uint8Array(24);
     crypto.getRandomValues(bytes);
     const id = Array.from(bytes, (n) => n.toString(16).padStart(2, "0")).join("");
-    const session = { id, ref: db.collection("photoboothPairs").doc(id), peer: new RTCPeerConnection({ iceServers: ICE }), onStatus, onDisconnected, onZoom, onStart, pending: null };
+    const iceServers = await signaling.iceServers();
+    const session = { id, ref: db.collection("photoboothPairs").doc(id), peer: new RTCPeerConnection({ iceServers }), onStatus, onDisconnected, onZoom, onStart, pending: null };
     room = session;
     const peer = session.peer;
+    session.signal = signaling.create(peer, session.ref, "host");
     peer.addTransceiver("video", { direction: "recvonly" });
     session.channel = peer.createDataChannel("photos", { ordered: true });
     session.channel.binaryType = "arraybuffer";
@@ -115,6 +108,8 @@
     session.channel.onopen = () => {
       if (room !== session) return;
       clearTimeout(session.expiryTimer);
+      clearTimeout(session.connectTimer);
+      session.signal.close();
       session.unsubscribe?.();
       session.unsubscribe = null;
       session.ref.delete().catch(() => {}); // The QR is now spent; the peer connection remains live.
@@ -126,27 +121,51 @@
       if (room !== session) return;
       if (peer.connectionState === "failed" || peer.connectionState === "closed") { failPending(session, "Phone connection lost."); onDisconnected(); }
       else if (peer.connectionState === "disconnected") onStatus("Phone signal interrupted. Waiting to reconnect…", false);
+      else if (peer.connectionState === "connected" && session.channel.readyState === "open") onStatus("Phone connected. Ready for photos!", true);
     };
     try {
       onStatus("Creating private pairing code…", false);
       await peer.setLocalDescription(await peer.createOffer());
-      await waitForIce(peer);
-      if (room !== session) throw new Error("Pairing was cancelled.");
-      await session.ref.set({
+      const roomData = () => ({
         offer: { type: peer.localDescription.type, sdp: peer.localDescription.sdp },
         createdAt: firebase.firestore.FieldValue.serverTimestamp(),
         expiresAt: firebase.firestore.Timestamp.fromMillis(Date.now() + TTL)
       });
+      let fast = true;
+      if (room !== session) throw new Error("Pairing was cancelled.");
+      try {
+        await session.ref.set({...roomData(), signalingVersion:2, hostCandidates:[], phoneCandidates:[]});
+      } catch (error) {
+        if (error.code !== "permission-denied" || room !== session) throw error;
+        // Compatibility with deployments that have not published the new rules.
+        fast = false;
+        session.signal.close();
+        await signaling.waitForIce(peer, 6500);
+        if (room !== session) throw new Error("Pairing was cancelled.");
+        await session.ref.set(roomData());
+      }
+      if (fast) session.signal.enable();
       if (room !== session) { session.ref.delete().catch(() => {}); throw new Error("Pairing was cancelled."); }
       session.unsubscribe = session.ref.onSnapshot(async (snap) => {
         if (room !== session) return;
         if (!snap.exists) { if (session.channel.readyState !== "open") onDisconnected(); return; }
-        const answer = snap.data()?.answer;
-        if (answer && !peer.currentRemoteDescription && !session.answerStarted) {
+        const data = snap.data();
+        const answer = data?.answer;
+        session.latestData = data;
+        if (answer && !session.answerStarted) {
           session.answerStarted = true;
-          try { await peer.setRemoteDescription(new RTCSessionDescription(answer)); onStatus("Connecting phone camera…", false); }
-          catch (error) { onStatus("Could not connect to this phone. Generate a new code.", false); onDisconnected(); }
+          try {
+            await peer.setRemoteDescription(answer);
+            if (room !== session || session.channel.readyState === "open") return;
+            onStatus("Connecting phone camera…", false);
+            session.connectTimer = setTimeout(() => {
+              if (room === session && session.channel.readyState !== "open") {
+                onStatus("Connection blocked or too slow. Try a new QR code; different networks may need a TURN relay.", false);
+              }
+            }, 20000);
+          } catch (error) { onStatus("Could not connect to this phone. Generate a new code.", false); onDisconnected(); return; }
         }
+        if (fast && peer.remoteDescription) await session.signal.ingest(session.latestData);
       }, (error) => { if (room === session) { onStatus(`Pairing error: ${error.message}`, false); onDisconnected(); } });
       session.expiryTimer = setTimeout(() => { if (room === session) { onStatus("Pairing code expired. Generate another code.", false); disconnect(); onDisconnected(); } }, TTL);
       const url = new URL("phone-camera.html", location.href);

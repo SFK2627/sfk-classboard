@@ -1,4 +1,4 @@
-const CACHE_NAME = "sfk-main-pwa-v577-smooth-camera";
+const CACHE_NAME = "sfk-main-pwa-v578-fast-camera-20261129";
 const CACHE_PREFIXES_TO_DELETE = ["sfk-main-pwa-", "sfk-sw.js-"];
 const NAVIGATION_FALLBACK_URL = "./index.html";
 const NAVIGATION_TIMEOUT_MS = 2500;
@@ -26,12 +26,12 @@ const APP_SHELL = [
   "./memories.html",
   "./memories.css",
   "./memories.js",
+  "./photobooth-signaling.js",
   "./photobooth-remote.js",
   "./phone-camera.html",
   "./phone-camera.css",
   "./phone-camera.js",
   "./admin.html",
-  "./freedom-wall-exact-export.html",
   "./admin.css",
   "./admin-theme.css",
   "./admin-theme.js",

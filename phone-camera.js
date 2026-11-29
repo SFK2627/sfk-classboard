@@ -1,6 +1,7 @@
 (() => {
   "use strict";
-  const ICE = window.SFK_PHOTOBOOTH_ICE_SERVERS || [{ urls: "stun:stun.l.google.com:19302" }];
+  const signaling = window.SFKPhotoSignaling;
+  let signal, unsubscribe, initialRoom, connecting = false, connectTimer;
   const preview = document.getElementById("phonePreview");
   const start = document.getElementById("phoneStart");
   const capture = document.getElementById("phoneCapture");
@@ -69,8 +70,8 @@
     try {
       const parameters = sender?.getParameters?.();
       if (!parameters?.encodings?.length) return;
-      parameters.encodings[0].scaleResolutionDownBy = 1.5;
-      parameters.encodings[0].maxBitrate = 1200000;
+      parameters.encodings[0].scaleResolutionDownBy = 2;
+      parameters.encodings[0].maxBitrate = 850000;
       parameters.encodings[0].maxFramerate = 24;
       await sender.setParameters(parameters);
     } catch {} // The camera track remains full resolution for still capture.
@@ -80,10 +81,9 @@
     try {
       const parameters = sender?.getParameters?.();
       if (!parameters?.encodings?.length) return;
-      // Reduce the *network preview* briefly; this does not resize or recompress
-      // the camera's original still photo or change its capture track.
-      parameters.encodings[0].scaleResolutionDownBy = limited ? 2.5 : 1.5;
-      parameters.encodings[0].maxBitrate = limited ? 300000 : 1200000;
+      // Reduce network-preview bandwidth briefly without changing the local camera track.
+      parameters.encodings[0].scaleResolutionDownBy = limited ? 3 : 2;
+      parameters.encodings[0].maxBitrate = limited ? 180000 : 850000;
       parameters.encodings[0].maxFramerate = limited ? 20 : 24;
       await sender.setParameters(parameters);
     } catch {} // Some browsers do not support updating sender encodings.
@@ -96,8 +96,14 @@
   }
   function cleanup(message = "Disconnected.") {
     clearTimeout(zoomTimer);
+    clearTimeout(connectTimer);
+    signal?.close(); signal = null;
+    unsubscribe?.(); unsubscribe = null;
+    connecting = false;
     photoAck?.reject(new Error("Connection lost."));
     activePhotoId = null;
+    if (channel) channel.onclose = null;
+    if (peer) peer.onconnectionstatechange = null;
     try { channel?.close(); } catch {}
     try { peer?.close(); } catch {}
     stream?.getTracks().forEach((track) => track.stop());
@@ -116,54 +122,25 @@
     updateCaptureButton();
     say(message);
   }
-  function waitForIce(connection) {
-    if (connection.iceGatheringState === "complete") return Promise.resolve();
-    return new Promise((resolve) => {
-      const finish = () => { clearTimeout(timer); connection.removeEventListener("icegatheringstatechange", check); resolve(); };
-      const check = () => { if (connection.iceGatheringState === "complete") finish(); };
-      const timer = setTimeout(finish, 12000);
-      connection.addEventListener("icegatheringstatechange", check);
-    });
-  }
-
   async function takePhoto() {
     const track = stream?.getVideoTracks()[0];
-    if (!track || track.readyState !== "live") throw new Error("Camera is off.");
-    if (window.ImageCapture) {
-      try {
-        const camera = new ImageCapture(track);
-        const size = camera.getPhotoCapabilities ? await camera.getPhotoCapabilities().catch(() => null) : null;
-        let blob;
-        if (size?.imageWidth?.max && size?.imageHeight?.max) {
-          try { blob = await camera.takePhoto({ imageWidth:size.imageWidth.max, imageHeight:size.imageHeight.max }); } catch {}
-        }
-        blob ||= await camera.takePhoto();
-        if (blob.size > 0) return blob;
-      } catch {}
+    if (!track || track.readyState !== "live" || !preview.videoWidth || !preview.videoHeight) throw new Error("Camera image not ready.");
+    // Use the current full-size camera frame; do not pause or reconfigure the camera for each shot.
+    const canvas = document.createElement("canvas");
+    const scale = Math.min(1, 1920 / Math.max(preview.videoWidth, preview.videoHeight));
+    canvas.width = Math.max(1, Math.round(preview.videoWidth * scale));
+    canvas.height = Math.max(1, Math.round(preview.videoHeight * scale));
+    canvas.getContext("2d", {alpha:false}).drawImage(preview, 0, 0, canvas.width, canvas.height);
+    const encode = quality => new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error("Unable to save image.")), "image/jpeg", quality));
+    let blob = await encode(.86);
+    if (blob.size > 600 * 1024) blob = await encode(.72);
+    if (blob.size > 600 * 1024) {
+      const smaller = document.createElement("canvas");
+      smaller.width = Math.round(canvas.width * .75); smaller.height = Math.round(canvas.height * .75);
+      smaller.getContext("2d", {alpha:false}).drawImage(canvas,0,0,smaller.width,smaller.height);
+      blob = await new Promise((resolve,reject) => smaller.toBlob(b => b ? resolve(b) : reject(new Error("Unable to save image.")), "image/jpeg", .78));
     }
-    if (!preview.videoWidth) throw new Error("Camera image not ready.");
-    // Browsers without ImageCapture can temporarily request a larger video frame
-    // for the still; the WebRTC preview's bitrate limit remains in place.
-    const prior = track.getConstraints?.();
-    let changed = false;
-    try {
-      if (prior && track.applyConstraints) {
-        try {
-          const oldWidth = preview.videoWidth;
-          await track.applyConstraints({ ...prior, width:{ideal:3840}, height:{ideal:2160}, frameRate:{ideal:15} });
-          changed = true;
-          const deadline = Date.now() + 650;
-          while (preview.videoWidth === oldWidth && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 70));
-        } catch {} // Keep the original track if the camera cannot offer a larger frame.
-      }
-      const canvas = document.createElement("canvas");
-      canvas.width = preview.videoWidth;
-      canvas.height = preview.videoHeight;
-      canvas.getContext("2d").drawImage(preview, 0, 0);
-      return await new Promise((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("Unable to save image.")), "image/jpeg", .97));
-    } finally {
-      if (changed) await track.applyConstraints(prior).catch(() => {});
-    }
+    return blob;
   }
   async function sendPhoto(id) {
     if (busy || !channel || channel.readyState !== "open") return;
@@ -172,7 +149,7 @@
     let previewLimited = false;
     const startedAt = performance.now();
     try {
-      showCountdown("✦", "Taking a high-quality photo…");
+      showCountdown("✦", "Taking photo…");
       say("Taking photo… ✦");
       const blob = await takePhoto();
       const captureMs = Math.round(performance.now() - startedAt);
@@ -182,7 +159,7 @@
       const buffer = await blob.arrayBuffer();
       channel.send(JSON.stringify({ type: "photo", id, bytes: buffer.byteLength, mime: blob.type }));
       channel.bufferedAmountLowThreshold = 192 * 1024;
-      say("Sending original phone photo to the booth…");
+      say("Sending photo to the booth…");
       countdown.hidden = true;
       const maxMessageSize = peer?.sctp?.maxMessageSize;
       const chunkSize = maxMessageSize === 0 || maxMessageSize >= 32768 ? 32768 :
@@ -225,25 +202,32 @@
   }
 
   async function connect() {
+    if (connecting || peer) return;
+    connecting = true;
     start.disabled = true;
     try {
       if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) throw new Error("Open this page through HTTPS in a modern browser.");
       if (!ref) throw new Error("The pairing code is unavailable.");
       say("Starting camera…");
-      const room = await ref.get();
-      const data = room.data();
-      if (!room.exists || !data?.offer || data.answer || !data.expiresAt || data.expiresAt.toMillis() < Date.now()) throw new Error("This code has expired or was already used. Generate a new code on the photobooth screen.");
+      const data = initialRoom;
+      if (!data?.offer || data.answer || !data.expiresAt || data.expiresAt.toMillis() < Date.now()) throw new Error("This code has expired or was already used. Generate a new code on the photobooth screen.");
       stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: mode }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
       preview.srcObject = stream;
       await preview.play();
       area.classList.add("is-live");
       area.classList.toggle("is-front", mode === "user");
       configureZoom();
-      peer = new RTCPeerConnection({ iceServers: ICE });
+      peer = new RTCPeerConnection({ iceServers: await signaling.iceServers() });
+      const fast = data.signalingVersion === 2;
+      if (fast) signal = signaling.create(peer, ref, "phone");
       stream.getTracks().forEach((track) => tunePreview(peer.addTrack(track, stream)));
       peer.ondatachannel = (event) => {
         channel = event.channel;
         channel.onopen = () => {
+          clearTimeout(connectTimer);
+          signal?.close(); unsubscribe?.(); unsubscribe = null;
+          connecting = false;
+          start.hidden = true; flip.hidden = stop.hidden = false;
           document.getElementById("phoneZoomControl").hidden = false;
           sendState({ type:"zoom-state", zoom, digital:Number(area.style.getPropertyValue("--camera-digital-zoom")) || 1, max:Number(zoomInput.max) });
           updateCaptureButton();
@@ -299,13 +283,21 @@
           peer.getSenders?.().filter((sender) => sender.track?.kind === "video").forEach((sender) => activePhotoId ? prioritizePhotoTransfer(true) : tunePreview(sender));
         }
       };
-      await peer.setRemoteDescription(new RTCSessionDescription(data.offer));
+      await peer.setRemoteDescription(data.offer);
+      if (fast) {
+        await signal.ingest(data);
+        unsubscribe = ref.onSnapshot(snap => {if (snap.exists) signal?.ingest(snap.data());}, error => {if (channel?.readyState !== "open") console.warn("Phone signaling",error);});
+      }
       await peer.setLocalDescription(await peer.createAnswer());
-      await waitForIce(peer);
+      if (!fast) await signaling.waitForIce(peer, 6500);
       await ref.update({ answer: { type: peer.localDescription.type, sdp: peer.localDescription.sdp } });
+      if (fast) signal?.enable();
       start.hidden = true;
       flip.hidden = stop.hidden = false;
-      say("Pairing… keep this page open.");
+      if (channel?.readyState !== "open") {
+        say("Pairing… keep this page open.");
+        connectTimer = setTimeout(() => {if (channel?.readyState !== "open") say("Still connecting. Different networks may need a TURN relay. Try a new QR code if it does not connect.", true);},20000);
+      }
     } catch (error) {
       cleanup(error?.name === "NotAllowedError" ? "Camera permission denied. Allow camera access and try again." : error.message);
       status.classList.add("error");
@@ -340,8 +332,9 @@
     if (!firebase.apps.length) firebase.initializeApp(window.SFK_FIREBASE_CONFIG);
     ref = (window.SFK_CLASSBOARD_FIREBASE_DB || firebase.firestore()).collection("photoboothPairs").doc(id);
     try {
-      const snapshot = await ref.get();
+      const snapshot = await ref.get({source:"server"});
       if (!snapshot.exists || !snapshot.data()?.expiresAt || snapshot.data().expiresAt.toMillis() < Date.now() || snapshot.data().answer) throw new Error("Pairing code expired or already used. Get a new one from the photobooth.");
+      initialRoom = snapshot.data();
       start.disabled = false;
       say("Ready! Tap below to allow camera and connect.");
     } catch (error) { say(error.message || "Pairing unavailable. Check your connection.", true); }

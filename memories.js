@@ -7511,7 +7511,7 @@ async function startPhotoboothPhonePairing() {
       if (window.QRCode && qr) new QRCode(qr, { text:url, width:236, height:236, colorDark:"#21180b", colorLight:"#ffffff", correctLevel:QRCode.CorrectLevel.M });
       else if (qr) qr.textContent = "Use the pairing link below";
     } catch { if (qr) qr.textContent = "Use the pairing link below"; }
-    setPhotoboothPhoneStatus("Scan this QR with your phone, then tap Allow Camera & Connect.");
+    if (!window.SFKPhoneCamera.connected) setPhotoboothPhoneStatus("Scan this QR with your phone, then tap Allow Camera & Connect.");
   } catch (error) {
     if (attempt === photoBoothState.pairAttempt && photoBoothState.source === "phone") {
       if (qr) qr.textContent = "Pairing unavailable";
@@ -7546,7 +7546,10 @@ async function openPhotobooth() {
   syncPhotoboothMobileUi();
   resetPhotoboothResult({ keepCamera:true, quiet:true });
   setPhotoboothStatus("Starting camera...");
-  await startPhotoboothCamera();
+  const ready = await startPhotoboothCamera();
+  if (!ready && !modal.hidden && photoBoothState.source === "webcam" && window.isSecureContext && window.RTCPeerConnection) {
+    await setPhotoboothCameraSource("phone");
+  }
 }
 
 function closePhotobooth() {
@@ -7744,14 +7747,14 @@ async function capturePhotoboothFrame(shotIndex = 0) {
   const slot = plan.slots[shotIndex] || plan.slots[0];
   const scale = photoBoothState.theme === "feast-faustina" ? 2 : 1;
   // A shot only needs the pixels its slot can show in the final photocard.
-  // Preserve full-resolution capture and transfer; crop and filter once at export size.
+  // Crop and filter the optimized phone frame once at export size.
   const targetWidth = Math.ceil(slot.w * scale);
   const targetHeight = Math.ceil(slot.h * scale);
   let photo = video;
   if (photoBoothState.source === "phone") {
     setPhotoboothStatus("Taking a high-quality photo on the phone…");
     const blob = await window.SFKPhoneCamera.requestPhoto({
-      onStart:() => setPhotoboothStatus("Receiving the original phone photo…"),
+      onStart:() => setPhotoboothStatus("Receiving phone photo…"),
       onTiming:(timing) => console.info("Photobooth photo transfer", timing)
     });
     if (window.createImageBitmap) photo = await createImageBitmap(blob);
