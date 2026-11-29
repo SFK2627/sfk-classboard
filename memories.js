@@ -7352,7 +7352,7 @@ function updateClassicPreview() {
 function classicPreviewSource() {
   const state=photoBoothState;
   const native=state.source==="phone"?state.phoneNativeFrame:null;
-  if(native?.width && native?.height)return native;
+  if(native?.width && native?.height && phoneFrameAligned())return native;
   return document.getElementById("photoboothVideo");
 }
 function classicExportScale(plan) {return Math.min(1.8, 4200 / Math.max(plan.width,plan.height));}
@@ -7456,23 +7456,27 @@ function sendPhotoboothPhoneQuality() {
   const mode = document.getElementById("photoboothPhoneQuality")?.value || "auto";
   window.SFKPhoneCamera?.sendControl({type:"camera-quality", mode});
 }
+function phoneFrameAligned() {
+  const video=document.getElementById("photoboothVideo"),meta=photoBoothState.phoneNativeFrame;
+  if(!video?.videoWidth||!video?.videoHeight||!video.srcObject)return false;
+  const shape=video.videoWidth>video.videoHeight?"landscape":video.videoWidth<video.videoHeight?"portrait":"square";
+  return Boolean(meta?.orientationReady===true && meta.requestedOrientation===shape && (meta.width>meta.height?"landscape":meta.width<meta.height?"portrait":"square")===shape);
+}
 function syncPhotoboothPhoneFrame() {
-  if (photoBoothState.source !== "phone") return;
-  const video = document.getElementById("photoboothVideo");
-  const w = video?.videoWidth, h = video?.videoHeight;
-  if (!w || !h || !video.srcObject) return;
-  const native = photoBoothState.phoneNativeFrame;
-  const orientation = native ? (native.width >= native.height ? "landscape" : "portrait") : (w >= h ? "landscape" : "portrait");
-  photoBoothState.phoneOrientation = orientation;
-  updateClassicPreview();
-  const stage = document.getElementById("photoboothStage");
-  if (stage) { stage.classList.add("is-phone-live"); stage.dataset.phoneOrientation = orientation; }
-  const text = document.getElementById("photoboothPhoneFrame");
-  if (text) { const actual=native||{width:w,height:h}; const ratio=actual.width/actual.height;const label=ratio>=1.12?"Landscape":ratio<=1/1.12?"Portrait":"Square";text.textContent = `${w} × ${h} live • ${actual.width} × ${actual.height} camera • ${label}${native?.orientationReady===false?" · Adjusting orientation":""}`; }
-  if (!photoBoothState.busy && !photoBoothState.resultBlob && photoBoothState.feastOrientation !== orientation) {
-    photoBoothState.feastOrientation = orientation;
-    updatePhotoboothThemeUi();
-  }
+  if(photoBoothState.source!=="phone")return;
+  const video=document.getElementById("photoboothVideo"),w=video?.videoWidth,h=video?.videoHeight;
+  if(!w||!h||!video.srcObject)return;
+  const native=photoBoothState.phoneNativeFrame,ready=phoneFrameAligned();
+  const orientation=w>h?"landscape":w<h?"portrait":null;
+  const wasReady=photoBoothState.phoneFrameReady;photoBoothState.phoneFrameReady=ready;
+  const stage=document.getElementById("photoboothStage");
+  if(stage){stage.classList.add("is-phone-live");if(orientation)stage.dataset.phoneOrientation=orientation;else delete stage.dataset.phoneOrientation;}
+  const text=document.getElementById("photoboothPhoneFrame");
+  if(text)text.textContent=ready?`${w} × ${h} live • ${orientation==="landscape"?"Landscape":"Portrait"}${native?.adapted?" · Auto-framed":""}`:`${w} × ${h} live • Syncing phone orientation…`;
+  if(!ready)return;
+  photoBoothState.phoneOrientation=orientation;updateClassicPreview();
+  if(!photoBoothState.busy&&!photoBoothState.resultBlob&&photoBoothState.feastOrientation!==orientation){photoBoothState.feastOrientation=orientation;updatePhotoboothThemeUi();}
+  if(!wasReady&&!photoBoothState.busy)window.SFKPhoneCamera?.sendControl({type:"session-ready"});
 }
 function syncPhotoboothCameraSourceUi() {
   const phone = photoBoothState.source === "phone";
@@ -7570,23 +7574,24 @@ async function startPhotoboothPhonePairing() {
         if (attempt !== photoBoothState.pairAttempt || photoBoothState.source !== "phone") return;
         setPhotoboothPhoneStatus(message);
         if (ready) { sendPhotoboothPhoneMirror(); sendPhotoboothPhoneQuality(); syncPhotoboothPhoneFrame(); clearTimeout(photoBoothState.pairHintTimer); document.getElementById("photoboothPairOverlay").hidden = true; }
-        if (ready && document.getElementById("photoboothVideo")?.videoWidth) window.SFKPhoneCamera?.sendControl({ type:"session-ready" });
+        if (ready && phoneFrameAligned()) window.SFKPhoneCamera?.sendControl({ type:"session-ready" });
       },
       onStream: async (stream) => {
         if (attempt !== photoBoothState.pairAttempt || photoBoothState.source !== "phone") return;
         photoBoothState.stream = stream;
+        photoBoothState.phoneFrameReady=false;
         const video = document.getElementById("photoboothVideo");
         video.onresize = syncPhotoboothPhoneFrame;
         video.srcObject = stream;
         video.addEventListener("loadedmetadata", () => {
-          if (attempt === photoBoothState.pairAttempt && photoBoothState.source === "phone" && !photoBoothState.busy) window.SFKPhoneCamera?.sendControl({ type:"session-ready" });
+          if (attempt === photoBoothState.pairAttempt && photoBoothState.source === "phone" && !photoBoothState.busy && phoneFrameAligned()) window.SFKPhoneCamera?.sendControl({ type:"session-ready" });
         }, { once:true });
         await video.play().catch(() => {});
         syncPhotoboothPhoneFrame();
         applyPhotoboothLiveFilter();
         document.getElementById("photoboothPairOverlay").hidden = true;
         const label = document.getElementById("photoboothLiveLabel"); if (label) label.textContent = "Phone camera live";
-        if (video.videoWidth && !photoBoothState.busy) window.SFKPhoneCamera?.sendControl({ type:"session-ready" });
+        if (phoneFrameAligned() && !photoBoothState.busy) window.SFKPhoneCamera?.sendControl({ type:"session-ready" });
       },
       onStats: (stats) => {
         if (attempt !== photoBoothState.pairAttempt || photoBoothState.source !== "phone") return;
@@ -7601,7 +7606,7 @@ async function startPhotoboothPhonePairing() {
       },
       onFrame: (frame) => {
         if (attempt !== photoBoothState.pairAttempt || photoBoothState.source !== "phone") return;
-        photoBoothState.phoneNativeFrame = {width:frame.width,height:frame.height,orientationReady:frame.orientationReady,requestedOrientation:frame.requestedOrientation};
+        photoBoothState.phoneNativeFrame = {width:frame.width,height:frame.height,orientationReady:frame.orientationReady,requestedOrientation:frame.requestedOrientation,adapted:frame.adapted===true};
         syncPhotoboothPhoneFrame();
       },
       onStart: () => {
@@ -7704,7 +7709,7 @@ function stopPhotoboothCamera() {
   stage?.classList.remove("is-phone-live");
   if (stage) delete stage.dataset.phoneOrientation;
   photoBoothState.phoneOrientation = null;
-  photoBoothState.phoneNativeFrame = null;
+  photoBoothState.phoneNativeFrame = null;photoBoothState.phoneFrameReady=false;
   photoBoothState.sessionOrientation = null;
   const frame = document.getElementById("photoboothPhoneFrame"); if (frame) frame.textContent = "Waiting for live video…";
 }
@@ -7940,8 +7945,8 @@ async function startPhotoboothCaptureSequence({ fromPhone = false } = {}) {
     if (fromPhone) window.SFKPhoneCamera?.sendControl({ type:"session-unavailable" });
     return;
   }
-  if (photoBoothState.source === "phone" && photoBoothState.phoneNativeFrame?.orientationReady === false) {
-    setPhotoboothStatus("Phone camera orientation is not ready. Check the phone preview or select Native on the phone.",true);
+  if (photoBoothState.source === "phone" && !phoneFrameAligned()) {
+    setPhotoboothStatus("Phone and PC camera orientation are syncing. Wait a moment, then try again.",true);
     if(fromPhone)window.SFKPhoneCamera?.sendControl({type:"session-unavailable"});
     return;
   }
