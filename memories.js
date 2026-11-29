@@ -220,8 +220,13 @@ function bindMemoryEvents() {
   document.querySelectorAll("[data-close-photobooth]").forEach((element) => element.addEventListener("click", closePhotobooth));
   document.getElementById("photoboothLayoutOptions")?.addEventListener("click", handlePhotoboothLayoutClick);
   document.getElementById("photoboothExpandPreview")?.addEventListener("click", () => {
-    const preview = document.querySelector(".liveCardPreview");
-    if (!photoBoothState.busy) setPhotoboothPreviewExpanded(!preview?.classList.contains("is-expanded"));
+    if (!photoBoothState.busy) setPhotoboothPreviewExpanded(true);
+  });
+  const previewDialog = document.getElementById("photoboothPreviewDialog");
+  document.getElementById("photoboothClosePreview")?.addEventListener("click", () => setPhotoboothPreviewExpanded(false));
+  previewDialog?.addEventListener("cancel", event => { event.preventDefault(); setPhotoboothPreviewExpanded(false); });
+  previewDialog?.addEventListener("close", () => {
+    if (!previewDialog.open) document.getElementById("photoboothExpandPreview")?.setAttribute("aria-expanded", "false");
   });
   document.getElementById("photoboothSetupTabs")?.addEventListener("click", (event) => {
     const button = event.target.closest("button[data-booth-step]");
@@ -340,6 +345,9 @@ function bindMemoryEvents() {
 
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
+      if (document.getElementById("photoboothPreviewDialog")?.open) {
+        event.preventDefault(); setPhotoboothPreviewExpanded(false); return;
+      }
       closeViewer();
       closeModal("composeModal");
       closePhotobooth();
@@ -7265,12 +7273,17 @@ function syncPhotoboothSettingsFromUi() {
 }
 
 function setPhotoboothPreviewExpanded(expanded = false) {
-  const preview = document.querySelector(".liveCardPreview");
+  const dialog = document.getElementById("photoboothPreviewDialog");
   const button = document.getElementById("photoboothExpandPreview");
-  if (!preview || !button) return;
-  preview.classList.toggle("is-expanded", expanded);
-  button.setAttribute("aria-expanded", String(expanded));
-  button.textContent = expanded ? "Collapse preview ↙" : "Expand preview ↗";
+  if (!dialog || !button) return;
+  if (expanded && !photoBoothState.busy && !photoBoothState.resultBlob && !document.getElementById("photoboothModal")?.hidden) {
+    if (!dialog.open) dialog.showModal();
+    button.setAttribute("aria-expanded", "true");
+    updateClassicPreview();
+  } else {
+    if (dialog.open) dialog.close();
+    button.setAttribute("aria-expanded", "false");
+  }
 }
 
 function setPhotoboothSetupStep(step) {
@@ -7364,12 +7377,13 @@ function updateClassicPreview() {
   const total = (PHOTOBOOTH_LAYOUTS[state.layout] || PHOTOBOOTH_LAYOUTS.single).shots;
   const plan = getPhotoboothCanvasPlan(state.layout,state.theme);
   const feast = state.theme === "feast-faustina";
-  const key = [state.theme,state.themeVariant,state.palette,state.classicPalette,state.classicStyle,state.layout,plan.orientation,plan.width,plan.height,shots.length,...plan.slots.flatMap(b=>[b.x,b.y,b.w,b.h])].join(":");
+  const previewLimit = document.getElementById("photoboothPreviewDialog")?.open ? 1200 : 480;
+  const key = [previewLimit,state.theme,state.themeVariant,state.palette,state.classicPalette,state.classicStyle,state.layout,plan.orientation,plan.width,plan.height,shots.length,...plan.slots.flatMap(b=>[b.x,b.y,b.w,b.h])].join(":");
   if (photoboothPreviewKey === key) return;
   photoboothPreviewKey = key;
   const generation = ++photoboothPreviewGeneration;
   const preview = document.createElement("canvas");
-  const scale = Math.min(1,480/Math.max(plan.width,plan.height));
+  const scale = Math.min(1,previewLimit/Math.max(plan.width,plan.height));
   preview.width = Math.max(1,Math.round(plan.width*scale));
   preview.height = Math.max(1,Math.round(plan.height*scale));
   const ctx = preview.getContext("2d");
@@ -7741,6 +7755,7 @@ async function openPhotobooth() {
 function closePhotobooth() {
   const modal = document.getElementById("photoboothModal");
   if (!modal || modal.hidden) return;
+  setPhotoboothPreviewExpanded(false);
   modal.hidden = true;
   photoBoothState.sessionToken++;
   photoBoothState.shots=[];
