@@ -25,3 +25,49 @@
 @media(min-width:621px) and (max-width:900px) and (orientation:landscape) and (max-height:620px) and (pointer:coarse){
  .photoboothModal.is-capturing:not(.is-result-mode) .photoboothBody{display:block!important;height:100dvh!important}
 }
+
+/* Dynamic setup dock: settings first, large preview only on demand or during capture. */
+.liveCardExpand{border:0;background:transparent;color:inherit;font:700 .69rem/1.2 Arial,sans-serif;cursor:pointer;padding:5px 0;min-height:28px;text-align:left;justify-self:start}
+.liveCardExpand:focus-visible{outline:2px solid #9b741a;outline-offset:2px;border-radius:4px}
+@media(min-width:621px){
+ .photoboothModal:not(.is-result-mode) .photoboothControls{gap:7px;padding:10px;min-height:0}
+ .photoboothModal:not(.is-result-mode) .photoboothSetupTabs{gap:4px}
+ .photoboothModal:not(.is-result-mode) .photoboothSetupTabs button{min-height:38px;border-radius:8px}
+ .photoboothModal:not(.is-result-mode) .photoboothSettingsPanel[data-booth-panel]{flex:1 1 0;min-height:0;padding:3px 2px 7px;scroll-padding-block:6px}
+ .photoboothSettingsPanel .photoboothControlHeading{margin:1px 0 8px}
+ .photoboothLayoutOptions{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+ .photoboothLayoutOptions button{min-height:53px;gap:3px;padding:4px 2px}
+ .photoboothLayoutOptions .boothLayoutIcon{width:25px;height:25px}
+ .photoboothLayoutOptions button b{font-size:.65rem}
+ .photoboothLayoutOptions button small{display:none}
+ .photoboothSettingsPanel .photoboothNextStep{min-height:34px;margin:8px 0 1px}
+ .photoboothModal:not(.is-result-mode) .liveCardPreview{display:grid;grid-template-columns:76px minmax(0,1fr);grid-template-rows:auto auto;grid-template-areas:"image heading" "image toggle";justify-items:stretch;align-items:center;gap:2px 9px;flex:0 0 auto;max-height:none;padding:6px 8px;min-height:68px;border-radius:10px}
+ .liveCardPreview .liveCardHeader{grid-area:heading;display:flex;flex-wrap:wrap;gap:2px 7px;justify-content:space-between;align-content:center;align-self:end}
+ .liveCardPreview .liveCardImage{grid-area:image;height:56px;max-height:56px;min-height:0}
+ .liveCardPreview .liveCardImage canvas{max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;box-shadow:0 2px 6px #0002}
+ .liveCardPreview>small[data-card-caption]{display:none}
+ .liveCardExpand{grid-area:toggle;align-self:start}
+ .photoboothModal:not(.is-result-mode) .liveCardPreview.is-expanded{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;grid-template-areas:"heading" "image" "toggle";height:clamp(105px,24dvh,178px);gap:3px;min-height:0}
+ .liveCardPreview.is-expanded .liveCardImage{height:100%;max-height:none}
+ .photoboothModal:not(.is-result-mode) .photoboothActions{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:6px;flex:none;margin:0}
+ .photoboothModal:not(.is-result-mode) .photoboothActions button{min-width:0;min-height:42px!important;padding:6px;font-size:.72rem!important;line-height:1.2;white-space:normal}
+ .photoboothModal:not(.is-result-mode) .photoboothActions #photoboothCaptureButton{grid-column:auto}
+ .photoboothModal:not(.is-result-mode) .photoboothActions #photoboothSwitchCamera[hidden] + #photoboothCaptureButton{grid-column:1/-1}
+ .photoboothModal.is-capturing:not(.is-result-mode) .liveCardPreview{flex:1 1 0;min-height:0;height:auto;max-height:none;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;grid-template-areas:"heading" "image" "caption";gap:7px;padding:10px}
+ .photoboothModal.is-capturing .liveCardPreview .liveCardImage{height:100%;max-height:none}
+ .photoboothModal.is-capturing .liveCardPreview .liveCardImage canvas{max-width:100%;max-height:100%;width:auto;height:auto}
+ .photoboothModal.is-capturing .liveCardPreview>small[data-card-caption]{display:block;grid-area:caption}
+ .photoboothModal.is-capturing .liveCardExpand,.photoboothModal.is-capturing:not(.is-result-mode) .photoboothActions{display:none!important}
+}
+@media(min-width:901px){
+ .photoboothModal{display:flex;flex-direction:column;max-height:calc(100dvh - 36px)}
+ .photoboothModal .photoboothHeader{flex:none}
+ .photoboothModal .photoboothBody{min-height:0;flex:1 1 auto;grid-template-rows:minmax(0,1fr)}
+ .photoboothControls{container-type:inline-size}
+}
+@container (min-width:310px){
+ .photoboothLayoutOptions{grid-template-columns:repeat(5,minmax(0,1fr))}
+}
+@media(min-width:621px) and (max-width:900px){
+ .photoboothModal:not(.is-capturing):not(.is-result-mode) .photoboothControls{height:min(520px,66dvh);min-height:280px}
+}

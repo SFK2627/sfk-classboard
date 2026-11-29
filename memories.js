@@ -219,6 +219,10 @@ function bindMemoryEvents() {
   document.getElementById("closePhotoboothButton")?.addEventListener("click", closePhotobooth);
   document.querySelectorAll("[data-close-photobooth]").forEach((element) => element.addEventListener("click", closePhotobooth));
   document.getElementById("photoboothLayoutOptions")?.addEventListener("click", handlePhotoboothLayoutClick);
+  document.getElementById("photoboothExpandPreview")?.addEventListener("click", () => {
+    const preview = document.querySelector(".liveCardPreview");
+    if (!photoBoothState.busy) setPhotoboothPreviewExpanded(!preview?.classList.contains("is-expanded"));
+  });
   document.getElementById("photoboothSetupTabs")?.addEventListener("click", (event) => {
     const button = event.target.closest("button[data-booth-step]");
     if (button) setPhotoboothSetupStep(button.dataset.boothStep);
@@ -7260,9 +7264,19 @@ function syncPhotoboothSettingsFromUi() {
   sendPhotoboothPhoneMirror();
 }
 
+function setPhotoboothPreviewExpanded(expanded = false) {
+  const preview = document.querySelector(".liveCardPreview");
+  const button = document.getElementById("photoboothExpandPreview");
+  if (!preview || !button) return;
+  preview.classList.toggle("is-expanded", expanded);
+  button.setAttribute("aria-expanded", String(expanded));
+  button.textContent = expanded ? "Collapse preview ↙" : "Expand preview ↗";
+}
+
 function setPhotoboothSetupStep(step) {
   const allowed = ["layout", "design", "filter", "camera"];
   if (!allowed.includes(step)) return;
+  setPhotoboothPreviewExpanded(false);
   document.querySelectorAll("#photoboothSetupTabs [data-booth-step]").forEach((button) => {
     const active = button.dataset.boothStep === step;
     button.classList.toggle("is-active", active);
@@ -7499,7 +7513,10 @@ function phoneFrameAligned() {
   const video=document.getElementById("photoboothVideo"),meta=photoBoothState.phoneNativeFrame;
   if(!video?.videoWidth||!video?.videoHeight||!video.srcObject)return false;
   const shape=video.videoWidth>video.videoHeight?"landscape":video.videoWidth<video.videoHeight?"portrait":"square";
-  return Boolean(meta?.orientationReady===true && meta.requestedOrientation===shape && (meta.width>meta.height?"landscape":meta.width<meta.height?"portrait":"square")===shape);
+  const target=shape==="landscape"?16/9:3/4;
+  // Encoder alignment may round a few pixels; reject the previous 4:3/9:16 stream while switching.
+  const matches=(w,h)=>w>0&&h>0&&Math.abs((w/h)/target-1)<0.035;
+  return Boolean(shape!=="square" && meta?.orientationReady===true && meta.requestedOrientation===shape && matches(meta.width,meta.height) && matches(video.videoWidth,video.videoHeight));
 }
 function syncPhotoboothPhoneFrame() {
   if(photoBoothState.source!=="phone")return;
@@ -8006,6 +8023,7 @@ async function startPhotoboothCaptureSequence({ fromPhone = false } = {}) {
   photoBoothState.busy = true;
   const sessionToken=++photoBoothState.sessionToken;
   const currentSession=()=>photoBoothState.sessionToken===sessionToken && !document.getElementById("photoboothModal")?.hidden;
+  setPhotoboothPreviewExpanded(false);
   document.querySelector(".photoboothModal")?.classList.add("is-capturing");
   if (photoBoothState.theme === "feast-faustina") getEmbeddedFeastPortrait().catch(() => {});
   if (photoBoothState.source === "phone") window.SFKPhoneCamera?.sendControl({ type:"session-start" });
@@ -8827,6 +8845,7 @@ async function renderPhotoboothCollage(sessionToken=photoBoothState.sessionToken
 
 function resetPhotoboothResult({ keepCamera=true, quiet=false } = {}) {
   if(photoBoothState.busy)return;
+  setPhotoboothPreviewExpanded(false);
   photoBoothState.shots=[];
   photoBoothState.resultBlob=null;
   invalidatePhotoboothPreview();

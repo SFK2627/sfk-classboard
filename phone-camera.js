@@ -100,7 +100,19 @@
     app.classList.toggle("is-short", height <= 460);
     app.classList.toggle("is-tiny", height <= 300);
     app.classList.toggle("is-wide", width > height && width >= 400);
+    fitCameraFrame();
   }
+  const cameraWell=document.querySelector(".cameraWell");
+  function fitCameraFrame(){
+    if(!cameraWell)return;
+    const w=cameraWell.clientWidth,h=cameraWell.clientHeight;
+    if(!w||!h)return;
+    const ratio=matchMedia("(orientation: landscape)").matches?16/9:3/4;
+    const fw=Math.min(w,h*ratio),fh=fw/ratio;
+    area.style.setProperty("--preview-fit-width",`${fw}px`);
+    area.style.setProperty("--preview-fit-height",`${fh}px`);
+  }
+  if(window.ResizeObserver&&cameraWell)new ResizeObserver(fitCameraFrame).observe(cameraWell);
   window.addEventListener("resize", fitVisibleViewport, {passive:true});
   window.visualViewport?.addEventListener("resize", fitVisibleViewport, {passive:true});
   window.visualViewport?.addEventListener("scroll", fitVisibleViewport, {passive:true});
@@ -136,7 +148,8 @@
     orientationButton.disabled=true;
     fitVisibleViewport();
     capture.disabled = !connected || !sessionReady || sessionActive || rotationPending || !frameMatches() || peer?.connectionState === "disconnected" || peer?.connectionState === "failed";
-    capture.textContent = `📸 ${label}`;
+    capture.querySelector(".shutterLabel").textContent = `📸 ${label}`;
+    capture.title = label;
     capture.setAttribute("aria-label", label);
   }
   function requestSession() {
@@ -189,21 +202,28 @@
   function screenShape(){return orientationMedia.matches?"landscape":"portrait";}
   function wantedShape(){return screenShape();}
   function frameShape(w,h){return w>0&&h>0?(w>h?"landscape":h>w?"portrait":"square"):null;}
-  function frameMatches(){return Boolean(!rotationPending&&preview.videoWidth&&preview.videoHeight&&frameShape(preview.videoWidth,preview.videoHeight)===wantedShape());}
+  function targetRatio(shape){return shape==="landscape"?16/9:3/4;}
+  function ratioMatches(w,h,shape){return Boolean(w>0&&h>0&&Math.abs((w/h)/targetRatio(shape)-1)<0.008);}
+  function frameMatches(){return !rotationPending&&ratioMatches(preview.videoWidth,preview.videoHeight,wantedShape());}
+  function fallbackEdge(){return qualityMode==="hd"||qualityMode==="full"?1920:qualityMode==="smooth"?960:1280;}
   const raw=document.createElement("video");
   raw.muted=true;raw.autoplay=true;raw.playsInline=true;raw.setAttribute("aria-hidden","true");
   raw.style.cssText="position:fixed;width:1px;height:1px;left:-2px;top:0;opacity:0;pointer-events:none";
   document.body.append(raw);
   let outputStream=null, fallbackCanvas=null, fallbackStream=null, frameLoop=0, renderedShape=null, lastDraw=0;
   function cropForShape(w,h,shape){
-    const actual=frameShape(w,h), ratio=actual===shape?w/h:(shape==="landscape"?16/9:9/16);
+    const ratio=targetRatio(shape);
     const cw=Math.min(w,h*ratio),ch=Math.min(h,w/ratio);
     return {x:(w-cw)/2,y:(h-ch)/2,w:cw,h:ch};
   }
   function drawShapedFrame(ctx,source,shape,edge){
     const w=source.videoWidth,h=source.videoHeight;if(!w||!h)return false;
     const c=cropForShape(w,h,shape),scale=Math.min(1,edge/Math.max(c.w,c.h));
-    const dw=Math.max(2,Math.round(c.w*scale/2)*2),dh=Math.max(2,Math.round(c.h*scale/2)*2);
+    // Even dimensions and exact target aspect ratio; never enlarge source pixels.
+    const unit=shape==="landscape"?[32,18]:[6,8];
+    const k=Math.floor(Math.min(c.w*scale/unit[0],c.h*scale/unit[1])+1e-8);
+    if(k<1)return false;
+    const dw=unit[0]*k,dh=unit[1]*k;
     // Match the integer destination ratio exactly: crop a fraction of a pixel, never stretch.
     const ratio=dw/dh,cw=Math.min(c.w,c.h*ratio),ch=Math.min(c.h,c.w/ratio);
     if(ctx.canvas.width!==dw)ctx.canvas.width=dw;if(ctx.canvas.height!==dh)ctx.canvas.height=dh;
@@ -211,7 +231,7 @@
   }
   function cameraRequest(facing){
     const portrait=wantedShape()==="portrait";
-    return {video:{facingMode:{ideal:facing},width:{ideal:portrait?1080:1920},height:{ideal:portrait?1920:1080},frameRate:{ideal:qualityMode==="fluid"?60:30},...(navigator.mediaDevices?.getSupportedConstraints?.().resizeMode?{resizeMode:{ideal:"none"}}:{})},audio:false};
+    return {video:{facingMode:{ideal:facing},width:{ideal:portrait?1080:1920},height:{ideal:portrait?1440:1080},aspectRatio:{ideal:targetRatio(wantedShape())},frameRate:{ideal:qualityMode==="fluid"?60:30}},audio:false};
   }
   // applyConstraints replaces the previous constraint set. Preserve the camera shape and controls.
   const cameraQueues=new WeakMap();
@@ -227,8 +247,8 @@
   const wait=ms=>new Promise(r=>setTimeout(r,ms));
   function updateOrientationBadge(){
     const shape=wantedShape(),ready=frameMatches();
-    orientationButton.textContent=rotationPending?"Auto · Adjusting…":`Auto · ${shape}`;
-    orientationButton.title=ready?`Camera follows phone: ${shape}`:"Rotate phone with auto-rotate enabled";
+    orientationButton.textContent=rotationPending?"Sync…":shape==="landscape"?"16:9":"3:4";
+    orientationButton.title=ready?`Auto · ${shape} · ${shape==="landscape"?"16:9":"3:4"}`:"Rotate phone with auto-rotate enabled";
     orientationButton.setAttribute("aria-label",orientationButton.title);
     orientationButton.classList.toggle("orientationMismatch",!ready&&Boolean(stream));
   }
@@ -238,13 +258,13 @@
   }
   function makeFallback(shape){
     if(!fallbackCanvas){fallbackCanvas=document.createElement("canvas");const ctx=fallbackCanvas.getContext("2d",{alpha:false});
-      if(!drawShapedFrame(ctx,raw,shape,1280))throw new Error("Camera frame unavailable.");
+      if(!drawShapedFrame(ctx,raw,shape,fallbackEdge()))throw new Error("Camera frame unavailable.");
       if(!fallbackCanvas.captureStream)throw new Error("This browser cannot adapt camera framing.");
       fallbackStream=fallbackCanvas.captureStream(60);
       const loop=now=>{if(!fallbackCanvas||!stream)return;const fps=qualityMode==="fluid"?60:30;
-        if(now-lastDraw>=1000/fps-2&&raw.readyState>=2){lastDraw=now;drawShapedFrame(ctx,raw,wantedShape(),1280);}
+        if(now-lastDraw>=1000/fps-2&&raw.readyState>=2){lastDraw=now;drawShapedFrame(ctx,raw,wantedShape(),fallbackEdge());}
         frameLoop=requestAnimationFrame(loop);};frameLoop=requestAnimationFrame(loop);
-    }else drawShapedFrame(fallbackCanvas.getContext("2d",{alpha:false}),raw,shape,1280);
+    }else drawShapedFrame(fallbackCanvas.getContext("2d",{alpha:false}),raw,shape,fallbackEdge());
     return fallbackStream;
   }
   async function attachRaw(source){
@@ -254,7 +274,7 @@
   }
   async function reconcileOrientation(){
     const source=stream;if(!source||!raw.videoWidth||!raw.videoHeight)return;
-    const shape=wantedShape(),native=frameShape(raw.videoWidth,raw.videoHeight)===shape;
+    const shape=wantedShape(),native=ratioMatches(raw.videoWidth,raw.videoHeight,shape);
     const next=native?source:makeFallback(shape),track=next.getVideoTracks()[0];
     if(!track)throw new Error("Camera track unavailable.");
     const current=peer,sender=current?.getSenders().find(item=>item.track?.kind==="video");
@@ -267,7 +287,7 @@
   function queueOrientation(force=false){
     if(!videoTrack()||switchingCamera)return;
     const shape=wantedShape();if(!force&&rotationPending&&pendingShape===shape)return;
-    const native=frameShape(raw.videoWidth,raw.videoHeight)===wantedShape();
+    const native=ratioMatches(raw.videoWidth,raw.videoHeight,wantedShape());
     if(!force&&!rotationPending&&renderedShape===wantedShape()&&((native&&outputStream===stream)||(!native&&outputStream===fallbackStream))&&frameMatches())return;
     const version=++rotationVersion;clearTimeout(rotationTimer);rotationPending=true;pendingShape=shape;updateOrientationBadge();updateCaptureButton();reportFrame(true);
     rotationTimer=setTimeout(()=>{
@@ -275,7 +295,7 @@
         if(version!==rotationVersion||!videoTrack())return;
         try{await reconcileOrientation();
           const end=performance.now()+1600;
-          while(version===rotationVersion&&frameShape(preview.videoWidth,preview.videoHeight)!==wantedShape()&&performance.now()<end)await wait(40);
+          while(version===rotationVersion&&!ratioMatches(preview.videoWidth,preview.videoHeight,wantedShape())&&performance.now()<end)await wait(40);
         }catch(error){console.warn("Phone orientation",error);}
         finally{if(version===rotationVersion){rotationPending=false;updateOrientationBadge();reportFrame(true);updateCaptureButton();
           if(!frameMatches()&&!sessionActive)say("Camera is adjusting. Keep auto-rotate enabled or rotate the phone again.",true);

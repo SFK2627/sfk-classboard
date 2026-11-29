@@ -16,7 +16,7 @@
   <link rel="apple-touch-icon" href="icons/icon-192.png?v=14" />
   <link rel="stylesheet" href="memories.css?v=83-phone-hd-orientation" />
   <script src="orientation-lock.js?v=photobooth-landscape-v7" defer></script>
-  <link rel="stylesheet" href="photobooth-studio.css?v=4-live-card" />
+  <link rel="stylesheet" href="photobooth-studio.css?v=5-dynamic-panel" />
 </head>
 <body>
   <header class="memoryTopbar">
@@ -484,7 +484,12 @@
           </div>
           </section>
 
-          <section class="classicPreview liveCardPreview" aria-label="Live photocard preview"><div class="liveCardHeader"><strong>Photocard preview</strong><small data-card-progress aria-live="polite">0 / 1 photos</small></div><div class="liveCardImage"><canvas data-classic-preview role="img" aria-label="Photocard preview"></canvas></div><small data-card-caption>Photos appear here as you capture them.</small></section>
+          <section class="classicPreview liveCardPreview" aria-label="Live photocard preview">
+            <div class="liveCardHeader"><strong>Photocard preview</strong><small data-card-progress aria-live="polite">0 / 1 photos</small></div>
+            <div id="photoboothLiveCardImage" class="liveCardImage"><canvas data-classic-preview role="img" aria-label="Photocard preview"></canvas></div>
+            <small data-card-caption>Photos appear here as you capture them.</small>
+            <button id="photoboothExpandPreview" class="liveCardExpand" type="button" aria-expanded="false" aria-controls="photoboothLiveCardImage">Expand preview <span aria-hidden="true">↗</span></button>
+          </section>
           <div class="photoboothActions">
             <button id="photoboothSwitchCamera" class="secondaryButton" type="button">&#8635; Switch Camera</button>
             <button id="photoboothCaptureButton" class="primaryButton photoboothCaptureButton" type="button"><span aria-hidden="true">&#128247;</span> Start Photo</button>
@@ -597,6 +602,6 @@
   <script src="photobooth-performance.js?v=2"></script>
   <script src="photobooth-remote.js?v=13-native-classic"></script>
   <script src="photobooth-studio.js?v=4-adaptive"></script>
-  <script src="memories.js?v=feast-photocard-v22-live-card"></script>
+  <script src="memories.js?v=feast-photocard-v24-dynamic-panel"></script>
 </body>
 </html>
