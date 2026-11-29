@@ -196,6 +196,7 @@ const photoBoothState = {
   resultBlob: null,
   resultUrl: "",
   busy: false,
+  sessionToken: 0,
   audioContext: null
 };
 
@@ -7336,18 +7337,56 @@ function updateClassicUi() {
   document.querySelectorAll(".classicPalettes,[data-classic-palette-label]").forEach(el=>el.hidden=photoBoothState.classicStyle==="original");
   updateClassicPreview();
 }
+let photoboothPreviewKey = "";
+let photoboothPreviewGeneration = 0;
+function invalidatePhotoboothPreview() {
+  photoboothPreviewKey = "";
+  photoboothPreviewGeneration++;
+}
 function updateClassicPreview() {
-  if(photoBoothState.theme!=="classic")return;
-  const plan=window.SFKClassicStudio.plan(photoBoothState.layout,classicOrientation(),photoBoothState.classicStyle,[],classicPreviewSource());
-  const key=[photoBoothState.layout,plan.orientation,photoBoothState.classicPalette,photoBoothState.classicStyle,plan.width,plan.height,...plan.slots.flatMap(b=>[b.w,b.h])].join(":");
-  document.querySelectorAll("canvas[data-classic-preview]").forEach(canvas=>{
-    if(canvas.dataset.renderKey===key)return;
-    canvas.dataset.renderKey=key;
-    const scale=Math.min(1,420/Math.max(plan.width,plan.height));
-    canvas.width=Math.round(plan.width*scale);canvas.height=Math.round(plan.height*scale);
-    const ctx=canvas.getContext("2d");ctx.scale(canvas.width/plan.width,canvas.height/plan.height);
-    window.SFKClassicStudio.draw(ctx,plan,photoBoothState.classicPalette);
-  });
+  const state = photoBoothState;
+  if (document.getElementById("photoboothModal")?.hidden || state.resultBlob) return;
+  const shots = state.shots.slice();
+  const total = (PHOTOBOOTH_LAYOUTS[state.layout] || PHOTOBOOTH_LAYOUTS.single).shots;
+  const plan = getPhotoboothCanvasPlan(state.layout,state.theme);
+  const feast = state.theme === "feast-faustina";
+  const key = [state.theme,state.themeVariant,state.palette,state.classicPalette,state.classicStyle,state.layout,plan.orientation,plan.width,plan.height,shots.length,...plan.slots.flatMap(b=>[b.x,b.y,b.w,b.h])].join(":");
+  if (photoboothPreviewKey === key) return;
+  photoboothPreviewKey = key;
+  const generation = ++photoboothPreviewGeneration;
+  const preview = document.createElement("canvas");
+  const scale = Math.min(1,480/Math.max(plan.width,plan.height));
+  preview.width = Math.max(1,Math.round(plan.width*scale));
+  preview.height = Math.max(1,Math.round(plan.height*scale));
+  const ctx = preview.getContext("2d");
+  ctx.scale(preview.width/plan.width,preview.height/plan.height);
+  const publish = () => {
+    if (generation !== photoboothPreviewGeneration || state.resultBlob || document.getElementById("photoboothModal")?.hidden) return;
+    document.querySelectorAll("canvas[data-classic-preview]").forEach(canvas => {
+      if (canvas.width !== preview.width) canvas.width = preview.width;
+      if (canvas.height !== preview.height) canvas.height = preview.height;
+      const target = canvas.getContext("2d");
+      target.clearRect(0,0,canvas.width,canvas.height);
+      target.drawImage(preview,0,0);
+      canvas.setAttribute("aria-label",`Photocard preview: ${shots.length} of ${total} photos captured`);
+    });
+    document.querySelectorAll("[data-card-progress]").forEach(el => el.textContent = `${shots.length} / ${total} photos`);
+    document.querySelectorAll("[data-card-caption]").forEach(el => el.textContent = shots.length === total ? "Preparing final photocard…" : shots.length ? "Next photo will appear in the next slot." : "Photos appear here as you capture them.");
+  };
+  try {
+    if (feast) {
+      drawPhotoboothCard(ctx,plan,true,getFeastFaustinaTemplateSpec(state.themeVariant),shots,state.classicPalette).then(publish).catch(error=>{
+        if(generation===photoboothPreviewGeneration) photoboothPreviewKey="";
+        console.warn("Photocard preview unavailable",error);
+      });
+    } else {
+      window.SFKClassicStudio.draw(ctx,plan,state.classicPalette,shots);
+      publish();
+    }
+  } catch(error) {
+    if(generation===photoboothPreviewGeneration) photoboothPreviewKey="";
+    console.warn("Photocard preview unavailable",error);
+  }
 }
 function classicPreviewSource() {
   const state=photoBoothState;
@@ -7686,11 +7725,17 @@ function closePhotobooth() {
   const modal = document.getElementById("photoboothModal");
   if (!modal || modal.hidden) return;
   modal.hidden = true;
+  photoBoothState.sessionToken++;
+  photoBoothState.shots=[];
+  invalidatePhotoboothPreview();
+  document.querySelector(".photoboothModal")?.classList.remove("is-capturing");
+  document.querySelectorAll("canvas[data-classic-preview]").forEach(canvas=>{canvas.width=1;canvas.height=1;});
   clearTimeout(photoBoothState.zoomTimer);
   window.SFKPhoneCamera?.disconnect();
   stopPhotoboothCamera();
   photoBoothState.pairUrl = "";
   photoBoothState.busy = false;
+  for(const id of ["photoboothCaptureButton","photoboothSwitchCamera","photoboothZoom"]) {const el=document.getElementById(id);if(el)el.disabled=false;}
   setPhotoboothMobileBusy(false);
   closePhotoboothMobileTray();
   hidePhotoboothCountdown();
@@ -7848,12 +7893,14 @@ function showPhotoboothCountdown(value, caption) {
 }
 function hidePhotoboothCountdown() { const overlay=document.getElementById("photoboothCountdown"); if(overlay) overlay.hidden=true; }
 
-async function runPhotoboothCountdown(seconds, shotIndex, totalShots) {
+async function runPhotoboothCountdown(seconds, shotIndex, totalShots, sessionToken=photoBoothState.sessionToken) {
+  const active=()=>photoBoothState.sessionToken===sessionToken;
+  if (!active()) return;
   if (seconds <= 0) {
     showPhotoboothCountdown("•", totalShots > 1 ? `Photo ${shotIndex}/${totalShots}` : "Smile!");
     if (photoBoothState.source === "phone") window.SFKPhoneCamera?.sendControl({ type:"countdown", value:"SMILE", shot:shotIndex, total:totalShots });
     await waitMs(520);
-    hidePhotoboothCountdown();
+    if(active()) hidePhotoboothCountdown();
     return;
   }
   for (let remaining = seconds; remaining > 0; remaining -= 1) {
@@ -7861,11 +7908,12 @@ async function runPhotoboothCountdown(seconds, shotIndex, totalShots) {
     if (photoBoothState.source === "phone") window.SFKPhoneCamera?.sendControl({ type:"countdown", value:remaining, shot:shotIndex, total:totalShots });
     playPhotoboothTone("beep");
     await waitMs(860);
+    if(!active())return;
   }
   showPhotoboothCountdown("SMILE", totalShots > 1 ? `Photo ${shotIndex}/${totalShots}` : "Ready!");
   if (photoBoothState.source === "phone") window.SFKPhoneCamera?.sendControl({ type:"countdown", value:"SMILE", shot:shotIndex, total:totalShots });
   await waitMs(300);
-  hidePhotoboothCountdown();
+  if(active()) hidePhotoboothCountdown();
 }
 
 function flashPhotobooth() {
@@ -7876,7 +7924,7 @@ function flashPhotobooth() {
   flash.classList.add("is-flashing");
 }
 
-async function capturePhotoboothFrame(shotIndex = 0) {
+async function capturePhotoboothFrame(shotIndex = 0,sessionToken=photoBoothState.sessionToken) {
   const video = document.getElementById("photoboothVideo");
   if (!video || !video.videoWidth || !video.videoHeight) throw new Error("Camera image is not ready yet.");
   const startedAt = performance.now();
@@ -7896,6 +7944,7 @@ async function capturePhotoboothFrame(shotIndex = 0) {
       image.src = url;
     });
   }
+  if (sessionToken!==photoBoothState.sessionToken) { if(photo!==video && photo.close)photo.close();throw new Error("Photo session closed."); }
   const width = photo.videoWidth || photo.naturalWidth || photo.width;
   const height = photo.videoHeight || photo.naturalHeight || photo.height;
   if (photoBoothState.source === "phone") setPhotoboothStatus("Photo received. Preparing the next shot…");
@@ -7955,10 +8004,15 @@ async function startPhotoboothCaptureSequence({ fromPhone = false } = {}) {
   const layout = PHOTOBOOTH_LAYOUTS[photoBoothState.layout] || PHOTOBOOTH_LAYOUTS.single;
   photoBoothState.sessionOrientation = null;
   photoBoothState.busy = true;
+  const sessionToken=++photoBoothState.sessionToken;
+  const currentSession=()=>photoBoothState.sessionToken===sessionToken && !document.getElementById("photoboothModal")?.hidden;
+  document.querySelector(".photoboothModal")?.classList.add("is-capturing");
   if (photoBoothState.theme === "feast-faustina") getEmbeddedFeastPortrait().catch(() => {});
   if (photoBoothState.source === "phone") window.SFKPhoneCamera?.sendControl({ type:"session-start" });
   setPhotoboothMobileBusy(true);
   photoBoothState.shots = [];
+  invalidatePhotoboothPreview();
+  updateClassicPreview();
   const captureButton = document.getElementById("photoboothCaptureButton");
   const switchButton = document.getElementById("photoboothSwitchCamera");
   if (captureButton) captureButton.disabled = true;
@@ -7967,27 +8021,40 @@ async function startPhotoboothCaptureSequence({ fromPhone = false } = {}) {
   document.getElementById("photoboothShotProgress").hidden = false;
   try {
     for (let index = 0; index < layout.shots; index += 1) {
+      if (!currentSession()) return;
       const progress = document.getElementById("photoboothShotProgress");
       if (progress) progress.textContent = `Photo ${index+1} / ${layout.shots}`;
       setPhotoboothStatus(layout.shots > 1 ? `Get ready for photo ${index+1} of ${layout.shots}.` : "Get ready...");
-      await runPhotoboothCountdown(photoBoothState.timer, index+1, layout.shots);
-      if (document.getElementById("photoboothModal")?.hidden) return;
+      await runPhotoboothCountdown(photoBoothState.timer, index+1, layout.shots,sessionToken);
+      if (!currentSession()) return;
       flashPhotobooth();
       playPhotoboothTone("shutter");
-      photoBoothState.shots.push(await capturePhotoboothFrame(index));
+      const shot=await capturePhotoboothFrame(index,sessionToken);
+      if (!currentSession()) return;
+      photoBoothState.shots.push(shot);
+      updateClassicPreview();
       if (index < layout.shots - 1) await waitMs(650);
     }
     setPhotoboothStatus("Preparing your high-quality photocard…");
     if (photoBoothState.source === "phone") window.SFKPhoneCamera?.sendControl({ type:"photo-preparing" });
     await new Promise((resolve) => requestAnimationFrame(resolve));
-    await renderPhotoboothCollage();
+    if (!currentSession()) return;
+    await renderPhotoboothCollage(sessionToken);
+    if (!currentSession()) return;
     if (photoBoothState.source === "phone") window.SFKPhoneCamera?.sendControl({ type:"session-done" });
   } catch (error) {
+    if (!currentSession()) return;
+    photoBoothState.shots=[];
+    photoBoothState.sessionOrientation=null;
+    invalidatePhotoboothPreview();
+    updateClassicPreview();
     console.error("Photobooth capture failed", error);
     setPhotoboothStatus(error.message || "Unable to capture the photo.", true);
     if (photoBoothState.source === "phone") window.SFKPhoneCamera?.sendControl({ type:"session-error" });
   } finally {
+    if (photoBoothState.sessionToken===sessionToken) {
     photoBoothState.busy = false;
+    document.querySelector(".photoboothModal")?.classList.remove("is-capturing");
     setPhotoboothMobileBusy(false);
     if (captureButton) captureButton.disabled = false;
     if (switchButton) switchButton.disabled = false;
@@ -7995,6 +8062,7 @@ async function startPhotoboothCaptureSequence({ fromPhone = false } = {}) {
     const progress = document.getElementById("photoboothShotProgress");
     if (progress) progress.hidden = true;
     hidePhotoboothCountdown();
+    }
   }
 }
 
@@ -8577,7 +8645,14 @@ function drawFeastFaustinaFrame(ctx, slot, source, accentIndex = 0, spec = getFe
   fillPhotoboothRoundedRect(ctx, slot.x - 5, slot.y - 5, slot.w + 10, slot.h + 10, radius,
     "#fffaf0", spec.outerStroke, 2);
   ctx.save(); photoboothRoundedRect(ctx, slot.x, slot.y, slot.w, slot.h, radius - 6);
-  ctx.clip(); drawPhotoboothCover(ctx, source, slot.x, slot.y, slot.w, slot.h); ctx.restore();
+  ctx.clip();
+  if (source) drawPhotoboothCover(ctx, source, slot.x, slot.y, slot.w, slot.h);
+  else {
+    ctx.fillStyle=spec.frameInner || "#fffaf0";ctx.fillRect(slot.x,slot.y,slot.w,slot.h);
+    ctx.fillStyle="#766c61";ctx.textAlign="center";ctx.textBaseline="middle";ctx.font="700 24px Arial";
+    ctx.fillText(`PHOTO ${accentIndex+1}`,slot.x+slot.w/2,slot.y+slot.h/2,slot.w*.85);
+  }
+  ctx.restore();
 }
 
 function drawFeastFaustinaCornerRibbon(ctx, x, y, label, spec = getFeastFaustinaTemplateSpec()) {
@@ -8676,18 +8751,7 @@ async function canvasToJpegBlob(canvas, quality = 0.93) {
   });
 }
 
-async function renderPhotoboothCollage() {
-  const canvas = document.getElementById("photoboothResultCanvas");
-  const stage = document.getElementById("photoboothStage");
-  if (!canvas || !stage || !photoBoothState.shots.length) return;
-  const renderStartedAt = performance.now();
-  const feast = photoBoothState.theme === "feast-faustina";
-  const feastSpec = getFeastFaustinaTemplateSpec(photoBoothState.themeVariant);
-  const plan = getPhotoboothCanvasPlan(photoBoothState.layout, photoBoothState.theme);
-  const exportScale = feast ? 2 : classicExportScale(plan);
-  canvas.width = Math.round(plan.width * exportScale); canvas.height = Math.round(plan.height * exportScale);
-  const ctx = canvas.getContext("2d");
-  ctx.scale(canvas.width/plan.width, canvas.height/plan.height);
+async function drawPhotoboothCard(ctx,plan,feast,feastSpec,shots,classicPalette) {
   if (feast) {
     const backgroundGradient = ctx.createLinearGradient(0, 0, plan.width, plan.height);
     const stops = feastSpec.bgStops || ["#fffdfa", "#fff4cf", "#fff9ea", "#f5e3a9"];
@@ -8714,15 +8778,34 @@ async function renderPhotoboothCollage() {
     drawFeastMicroSparkles(ctx, plan, feastSpec);
     for (let index = 0; index < plan.slots.length; index += 1) {
       const slot = plan.slots[index];
-      drawFeastFaustinaFrame(ctx, slot, photoBoothState.shots[index] || photoBoothState.shots[photoBoothState.shots.length - 1], index, feastSpec);
+      drawFeastFaustinaFrame(ctx, slot, shots[index], index, feastSpec);
     }
     await drawFeastFaustinaSaintPanel(ctx, plan);
     drawFeastFaustinaCelebrationLine(ctx, plan, feastSpec);
     drawFeastFaustinaFooter(ctx, plan, feastSpec);
   } else {
-    window.SFKClassicStudio.draw(ctx,plan,photoBoothState.classicPalette,photoBoothState.shots);
+    window.SFKClassicStudio.draw(ctx,plan,classicPalette,shots);
   }
-  photoBoothState.resultBlob = await canvasToJpegBlob(canvas, 0.96);
+}
+
+async function renderPhotoboothCollage(sessionToken=photoBoothState.sessionToken) {
+  const canvas = document.getElementById("photoboothResultCanvas");
+  const stage = document.getElementById("photoboothStage");
+  if (!canvas || !stage || !photoBoothState.shots.length) return;
+  const renderStartedAt = performance.now();
+  const feast = photoBoothState.theme === "feast-faustina";
+  const feastSpec = getFeastFaustinaTemplateSpec(photoBoothState.themeVariant);
+  const plan = getPhotoboothCanvasPlan(photoBoothState.layout, photoBoothState.theme);
+  const exportScale = feast ? 2 : classicExportScale(plan);
+  canvas.width = Math.round(plan.width * exportScale); canvas.height = Math.round(plan.height * exportScale);
+  const ctx = canvas.getContext("2d");
+  ctx.scale(canvas.width/plan.width, canvas.height/plan.height);
+  await drawPhotoboothCard(ctx,plan,feast,feastSpec,photoBoothState.shots,photoBoothState.classicPalette);
+  if (sessionToken!==photoBoothState.sessionToken) return;
+  const resultBlob = await canvasToJpegBlob(canvas, 0.96);
+  if (sessionToken!==photoBoothState.sessionToken) return;
+  photoBoothState.resultBlob = resultBlob;
+  invalidatePhotoboothPreview();
   if (!photoBoothState.resultBlob) throw new Error("Unable to prepare the final photobooth image.");
   console.info("Photobooth final render", { width:canvas.width, height:canvas.height, ms:Math.round(performance.now()-renderStartedAt) });
   // The finished photocard canvas owns the result; free large per-shot canvases.
@@ -8743,8 +8826,10 @@ async function renderPhotoboothCollage() {
 }
 
 function resetPhotoboothResult({ keepCamera=true, quiet=false } = {}) {
+  if(photoBoothState.busy)return;
   photoBoothState.shots=[];
   photoBoothState.resultBlob=null;
+  invalidatePhotoboothPreview();
   if (!photoBoothState.busy) photoBoothState.sessionOrientation=null;
   updateClassicPreview();
   if (photoBoothState.resultUrl) { URL.revokeObjectURL(photoBoothState.resultUrl); photoBoothState.resultUrl=""; }

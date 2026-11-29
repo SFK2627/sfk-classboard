@@ -1,3 +1,27 @@
 .classicControls{display:grid;gap:8px;min-width:0}.classicControls[hidden],#photoboothMobilePaletteOptions[hidden]{display:none!important}.classicDesktop{padding:12px;border:1px solid #b49b684d;border-radius:14px;background:#9a804509;margin-top:10px}.classicControls strong{font-size:.76rem}.classicOrient,.classicPalettes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.classicPalettes{grid-template-columns:repeat(2,minmax(0,1fr))}.classicOrient button,.classicPalettes button{min-width:0;min-height:40px;border:1px solid #a58a5a70;border-radius:9px;background:#fff;color:#30271d;font:700 .72rem/1.2 Arial,sans-serif;cursor:pointer;padding:6px;overflow-wrap:anywhere}.classicPalettes button{display:flex;align-items:center;gap:6px;text-align:left}.classicSwatch{width:25px;height:30px;flex:0 0 25px;border:1px solid #9997;border-radius:5px}.classicOrient button.is-active,.classicPalettes button.is-active{outline:2px solid #c39a42;outline-offset:-2px;background:#fff2cc}.classicPreview{display:grid;justify-items:center;gap:5px;background:#1818180a;border-radius:12px;padding:10px}.classicPreview canvas{display:block;max-width:100%;max-height:220px;width:auto;height:auto;object-fit:contain;box-shadow:0 6px 16px #0002;border-radius:3px}.classicPreview small{font-size:.66rem;opacity:.8}#photoboothMobileThemes{grid-template-columns:repeat(2,minmax(0,1fr))}.photoboothMobilePanel .classicOrient button,.photoboothMobilePanel .classicPalettes button{background:#ffffff1c;color:white;border-color:#ffffff45}.photoboothMobilePanel .classicOrient button.is-active,.photoboothMobilePanel .classicPalettes button.is-active{background:#f7c60038;outline-color:#ffd461}.photoboothMobilePanel .classicPalettes{max-height:30dvh;overflow-y:auto;grid-template-columns:repeat(2,minmax(0,1fr))}
 
 .classicStyle{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.classicStyle button{min-width:0;min-height:40px;padding:6px;border:1px solid #a58a5a70;border-radius:9px;background:#fff;color:#30271d;font:700 .72rem/1.2 Arial,sans-serif;cursor:pointer}.classicStyle button.is-active{outline:2px solid #c39a42;outline-offset:-2px;background:#fff2cc}.photoboothMobilePanel .classicStyle button{background:#ffffff1c;color:#fff;border-color:#ffffff45}.photoboothMobilePanel .classicStyle button.is-active{background:#f7c60038;outline-color:#ffd461}.classicPalettes[hidden],[data-classic-palette-label][hidden]{display:none!important}
+
+/* Live photocard: persistent, lightweight preview next to the capture actions. */
+.liveCardPreview{flex:none;min-width:0;padding:8px;gap:5px;max-height:42%;overflow:hidden;grid-template-rows:auto minmax(0,1fr) auto}
+.liveCardHeader{display:flex;justify-content:space-between;align-items:center;width:100%;gap:8px;line-height:1.2}.liveCardHeader strong{font-size:.74rem}.liveCardHeader small{font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:700}
+.liveCardImage{display:grid;place-items:center;min-height:0;width:100%;overflow:hidden}.liveCardImage canvas{width:auto;height:auto;max-width:100%;max-height:min(23dvh,180px);object-fit:contain}
+.liveCardPreview>small{text-align:center;line-height:1.25}.mobileLiveCard{display:none}
+.photoboothModal.is-capturing .photoboothSetupTabs,.photoboothModal.is-capturing .photoboothSettingsPanel{display:none!important}
+.photoboothModal.is-capturing .liveCardPreview{flex:1 1 0;max-height:none;min-height:0}.photoboothModal.is-capturing .liveCardImage canvas{max-height:100%;max-width:100%;min-height:0;min-width:0;object-fit:contain}
+.photoboothModal.is-result-mode .liveCardPreview,.photoboothModal.is-result-mode .mobileLiveCard{display:none!important}
+@media(max-width:620px),(orientation:landscape) and (max-height:620px) and (pointer:coarse){
+ .photoboothModal.is-capturing .mobileLiveCard{display:grid;justify-items:center;gap:3px;position:absolute;z-index:19;right:8px;bottom:calc(94px + env(safe-area-inset-bottom));max-width:30%;padding:6px;background:#171717d9;border:1px solid #ffffff40;border-radius:9px;color:#fff;pointer-events:none}
+ .mobileLiveCard canvas{position:static!important;display:block!important;width:auto!important;height:auto!important;max-width:100%!important;max-height:26dvh!important;object-fit:contain!important;transform:none!important;padding:0!important;background:transparent!important}
+ .mobileLiveCard small{font-size:.64rem;font-weight:700;white-space:nowrap}
+}
+@media(orientation:landscape) and (max-height:620px) and (pointer:coarse){.photoboothModal.is-capturing .mobileLiveCard{bottom:calc(80px + env(safe-area-inset-bottom));max-width:23%}.mobileLiveCard canvas{max-height:35dvh!important}}
+/* On narrow tablets, keep the live camera and card visible without scrolling. */
+@media(min-width:621px) and (max-width:900px){
+ .photoboothModal.is-capturing:not(.is-result-mode) .photoboothBody{display:grid;grid-template-columns:minmax(0,1fr) minmax(180px,32%);grid-template-rows:minmax(0,1fr);height:min(640px,calc(100dvh - 110px));min-height:0;overflow:hidden}
+ .photoboothModal.is-capturing:not(.is-result-mode) .photoboothStageWrap{min-height:0;height:auto}
+ .photoboothModal.is-capturing:not(.is-result-mode) .photoboothControls{height:auto;min-height:0;padding:8px}
+}
+@media(min-width:621px) and (max-width:900px) and (orientation:landscape) and (max-height:620px) and (pointer:coarse){
+ .photoboothModal.is-capturing:not(.is-result-mode) .photoboothBody{display:block!important;height:100dvh!important}
+}
