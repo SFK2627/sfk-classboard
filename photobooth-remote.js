@@ -3,7 +3,21 @@
   "use strict";
   const signaling = window.SFKPhotoSignaling;
   const TTL = 15 * 60 * 1000;
-  let room = null;
+  let room = null, generation=0;
+  const privateId = () => Array.from(crypto.getRandomValues(new Uint8Array(24)), n => n.toString(16).padStart(2,"0")).join("");
+  function recover(session) {
+    if (room !== session || session.recovering) return;
+    if (!session.recoveryId) { session.options.onDisconnected(); return; }
+    session.recovering = true;
+    failPending(session, "Connection interrupted. Please retry the photo session after reconnecting.");
+    session.onStatus("Reconnecting phone camera…", false);
+    createRoom(session.options, session.recoveryId).catch(() => { if (!room) session.options.onDisconnected(); });
+  }
+  function scheduleRecovery(session, delay=3500) {
+    if (room !== session || session.recoveryTimer || session.recovering) return;
+    session.recoveryTimer = setTimeout(() => {session.recoveryTimer = null; if(room === session && (session.peer.connectionState !== "connected" || session.channel.readyState !== "open")) recover(session);},delay);
+  }
+
 
   function failPending(session, message) {
     if (session.pending) {
@@ -25,6 +39,7 @@
     if (typeof event.data === "string") {
       let message;
       try { message = JSON.parse(event.data); } catch { return; }
+      if (message.type === "camera-disconnect") { if (session === room) {session.recoveryId = null; session.options.onDisconnected();} return; }
       if (message.type === "camera-frame") {
         if (Number.isInteger(message.width) && Number.isInteger(message.height) && message.width > 0 && message.height > 0 && message.width <= 8192 && message.height <= 8192) session.onFrame?.(message);
         return;
@@ -81,31 +96,36 @@
   }
 
   function disconnect() {
+    generation++;
     const session = room;
     if (!session) return;
     room = null;
+    clearTimeout(session.recoveryTimer);
+    clearInterval(session.statsTimer);
     clearTimeout(session.expiryTimer);
     clearTimeout(session.connectTimer);
     session.signal?.close();
     failPending(session, "Phone camera disconnected.");
     session.unsubscribe?.();
+    if (!session.recovering) try { session.channel?.send(JSON.stringify({type:"camera-disconnect"})); } catch {}
     try { session.channel?.close(); } catch {}
     try { session.peer?.close(); } catch {}
     // Removing the room invalidates the QR; the TTL also protects abandoned rooms.
     session.ref?.delete().catch(() => {});
   }
 
-  async function createRoom({ onStream, onStatus, onDisconnected, onZoom, onStart, onFrame, onMirror }) {
+  async function createRoom(options, recoveryId = null) {
+    const {onStream,onStatus,onDisconnected,onZoom,onStart,onFrame,onMirror,onStats} = options;
     disconnect();
+    const ticket=generation;
     if (!window.isSecureContext || !window.RTCPeerConnection || !crypto?.getRandomValues) throw new Error("Phone pairing requires HTTPS and WebRTC.");
     if (!window.firebase?.firestore) throw new Error("Firebase is unavailable. Check your connection.");
     if (!firebase.apps.length) firebase.initializeApp(window.SFK_FIREBASE_CONFIG);
     const db = window.SFK_CLASSBOARD_FIREBASE_DB || window.firebase.firestore();
-    const bytes = new Uint8Array(24);
-    crypto.getRandomValues(bytes);
-    const id = Array.from(bytes, (n) => n.toString(16).padStart(2, "0")).join("");
+    const id = recoveryId || privateId();
     const iceServers = await signaling.iceServers();
-    const session = { id, ref: db.collection("photoboothPairs").doc(id), peer: new RTCPeerConnection({ iceServers }), onStatus, onDisconnected, onZoom, onStart, onFrame, onMirror, pending: null };
+    if(ticket!==generation)throw new Error("Pairing cancelled.");
+    const session = { id, ref: db.collection("photoboothPairs").doc(id), peer: new RTCPeerConnection({ iceServers }), onStatus, onDisconnected, onZoom, onStart, onFrame, onMirror, options, pending: null };
     room = session;
     const peer = session.peer;
     session.signal = signaling.create(peer, session.ref, "host");
@@ -121,23 +141,32 @@
       session.unsubscribe?.();
       session.unsubscribe = null;
       session.ref.delete().catch(() => {}); // The QR is now spent; the peer connection remains live.
+      session.recoveryId = privateId();
+      session.channel.send(JSON.stringify({type:"recovery-key", key:session.recoveryId}));
+      clearInterval(session.statsTimer);
+      let previous = null, measuring = false;
+      session.statsTimer = setInterval(async () => {
+        if (measuring || room !== session) return;
+        measuring = true;
+        try { const stats = await window.SFKPhotoPerformance.sample(peer,"in",previous); if (room === session && stats) {previous=stats;onStats?.(stats);} } catch {} finally {measuring=false;}
+      },2000);
       onStatus("Phone connected. Ready for photos!", true);
     };
-    session.channel.onclose = () => { if (room === session) { failPending(session, "Phone camera disconnected."); onDisconnected(); } };
+    session.channel.onclose = () => { if (room === session) { failPending(session, "Phone camera disconnected."); scheduleRecovery(session,500); } };
     peer.ontrack = (event) => {
       if (room !== session) return;
       // A small playout target where available; browsers may ignore it.
-      try { if ("jitterBufferTarget" in event.receiver) event.receiver.jitterBufferTarget = 80; } catch {}
+      try { if ("jitterBufferTarget" in event.receiver) event.receiver.jitterBufferTarget = 50; } catch {}
       onStream(event.streams[0] || new MediaStream([event.track]));
     };
     peer.onconnectionstatechange = () => {
       if (room !== session) return;
-      if (peer.connectionState === "failed" || peer.connectionState === "closed") { failPending(session, "Phone connection lost."); onDisconnected(); }
-      else if (peer.connectionState === "disconnected") onStatus("Phone signal interrupted. Waiting to reconnect…", false);
-      else if (peer.connectionState === "connected" && session.channel.readyState === "open") onStatus("Phone connected. Ready for photos!", true);
+      if (peer.connectionState === "failed" || peer.connectionState === "closed") { failPending(session, "Phone connection lost."); scheduleRecovery(session,500); }
+      else if (peer.connectionState === "disconnected") {onStatus("Phone signal interrupted. Waiting to reconnect…", false);scheduleRecovery(session);}
+      else if (peer.connectionState === "connected" && session.channel.readyState === "open") {clearTimeout(session.recoveryTimer);session.recoveryTimer=null;onStatus("Phone connected. Ready for photos!", true);}
     };
     try {
-      onStatus("Creating private pairing code…", false);
+      onStatus(recoveryId ? "Reconnecting phone camera…" : "Creating private pairing code…", false);
       await peer.setLocalDescription(await peer.createOffer());
       const roomData = () => ({
         offer: { type: peer.localDescription.type, sdp: peer.localDescription.sdp },
@@ -180,7 +209,7 @@
         }
         if (fast && peer.remoteDescription) await session.signal.ingest(session.latestData);
       }, (error) => { if (room === session) { onStatus(`Pairing error: ${error.message}`, false); onDisconnected(); } });
-      session.expiryTimer = setTimeout(() => { if (room === session) { onStatus("Pairing code expired. Generate another code.", false); disconnect(); onDisconnected(); } }, TTL);
+      if(session.channel.readyState!=="open")session.expiryTimer = setTimeout(() => { if (room === session) { onStatus("Pairing code expired. Generate another code.", false); disconnect(); onDisconnected(); } }, recoveryId ? 45000 : TTL);
       const url = new URL("phone-camera.html", location.href);
       url.hash = `pair=${id}`;
       return url.href;
@@ -198,7 +227,7 @@
 
   function requestPhoto({ onProgress, onStart, onTiming } = {}) {
     const session = room;
-    if (!session || session.channel?.readyState !== "open") return Promise.reject(new Error("Phone is not connected. Reconnect it and try again."));
+    if (!session || session.peer.connectionState !== "connected" || session.channel?.readyState !== "open") return Promise.reject(new Error("Phone is not connected. Reconnect it and try again."));
     if (session.pending) return Promise.reject(new Error("The phone is still taking a photo."));
     const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     return new Promise((resolve, reject) => {
@@ -209,5 +238,5 @@
     });
   }
 
-  window.SFKPhoneCamera = { createRoom, requestPhoto, sendControl, disconnect, get connected() { return room?.channel?.readyState === "open"; } };
+  window.SFKPhoneCamera = { createRoom, requestPhoto, sendControl, disconnect, get connected() { return room?.channel?.readyState === "open" && room?.peer?.connectionState === "connected"; } };
 })();

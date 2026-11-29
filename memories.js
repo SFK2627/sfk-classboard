@@ -7517,6 +7517,13 @@ async function startPhotoboothPhonePairing() {
         const label = document.getElementById("photoboothLiveLabel"); if (label) label.textContent = "Phone camera live";
         if (video.videoWidth && !photoBoothState.busy) window.SFKPhoneCamera?.sendControl({ type:"session-ready" });
       },
+      onStats: (stats) => {
+        if (attempt !== photoBoothState.pairAttempt || photoBoothState.source !== "phone") return;
+        const label = document.getElementById("photoboothPhoneNetwork");
+        if (label) label.textContent = window.SFKPhotoPerformance.label(stats);
+        const live = document.getElementById("photoboothLiveLabel");
+        if (live && stats.fps !== null) live.textContent = `Phone live · ${Math.round(stats.fps)} FPS`;
+      },
       onMirror: (enabled) => {
         if (attempt === photoBoothState.pairAttempt && photoBoothState.source === "phone") receivePhotoboothPhoneMirror(enabled);
       },

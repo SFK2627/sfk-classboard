@@ -1,4 +1,4 @@
-const CACHE_NAME = "sfk-main-pwa-v582-phone-mirror-20261129";
+const CACHE_NAME = "sfk-main-pwa-v583-ultra-performance-20261129";
 const CACHE_PREFIXES_TO_DELETE = ["sfk-main-pwa-", "sfk-sw.js-"];
 const NAVIGATION_FALLBACK_URL = "./index.html";
 const NAVIGATION_TIMEOUT_MS = 2500;
@@ -28,6 +28,7 @@ const APP_SHELL = [
   "./memories.js",
   "./photobooth-signaling.js",
   "./photobooth-remote.js",
+  "./photobooth-performance.js",
   "./phone-camera.html",
   "./phone-camera.css",
   "./phone-camera.js",

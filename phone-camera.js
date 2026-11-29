@@ -17,6 +17,72 @@
   const id = new URLSearchParams(location.hash.slice(1)).get("pair");
   let ref, stream, peer, channel, mode = "environment", busy = false, zoom = 1, zoomTimer, photoAck, activePhotoId;
   let sessionReady = false, sessionActive = false;
+  let recoveryKey = null, recoveryTimer, recovering = false, generation = 0, statsTimer, statsBusy = false, previousStats = null, autoTier = 1, goodSamples = 0, wakeLock, focusTimer;
+  const tools = document.getElementById("phoneCameraTools"), statsLabel = document.getElementById("phoneNetworkStats");
+  const light = document.getElementById("phoneLight"), evButton = document.getElementById("phoneExposureToggle"), evPanel = document.getElementById("phoneExposurePanel"), evInput = document.getElementById("phoneExposure"), focusMark = document.getElementById("phoneFocusMark");
+  const videoTrack = () => stream?.getVideoTracks()[0];
+  function cameraCaps() {try {return videoTrack()?.getCapabilities?.() || {};} catch {return {};}}
+  async function wakeScreen() {
+    if (document.visibilityState !== "visible" || !stream || wakeLock || !navigator.wakeLock) return;
+    try { const lock = await navigator.wakeLock.request("screen"); if (!stream) {await lock.release();return;} wakeLock=lock;lock.addEventListener("release",()=>{if(wakeLock===lock)wakeLock=null;}); } catch {}
+  }
+  document.addEventListener("visibilitychange", () => {if(document.visibilityState === "visible") wakeScreen();});
+  async function configureCameraTools() {
+    const track=videoTrack(), caps=cameraCaps();
+    light.hidden = caps.torch !== true;
+    light.setAttribute("aria-pressed",String(Boolean(track?.getSettings?.().torch)));
+    const ev=caps.exposureCompensation;
+    evButton.hidden = !(ev && Number.isFinite(ev.min) && Number.isFinite(ev.max) && ev.max>ev.min);
+    evPanel.hidden=true;evButton.setAttribute("aria-expanded","false");
+    if(!evButton.hidden) {evInput.min=ev.min;evInput.max=ev.max;evInput.step=ev.step>0?ev.step:.1;evInput.value=track.getSettings?.().exposureCompensation??Math.max(ev.min,Math.min(ev.max,0));}
+    const advanced={};
+    if(caps.focusMode?.includes?.("continuous"))advanced.focusMode="continuous";
+    if(caps.exposureMode?.includes?.("continuous"))advanced.exposureMode="continuous";
+    if(Object.keys(advanced).length)try{await track.applyConstraints({advanced:[advanced]});}catch{}
+  }
+  light.addEventListener("click",async()=>{const track=videoTrack();if(!track||busy||sessionActive)return;const next=light.getAttribute("aria-pressed")!=="true";try{await track.applyConstraints({advanced:[{torch:next}]});light.setAttribute("aria-pressed",String(track.getSettings?.().torch??next));}catch{say("Flashlight unavailable on this camera.",true);}});
+  evButton.addEventListener("click",()=>{evPanel.hidden=!evPanel.hidden;evButton.setAttribute("aria-expanded",String(!evPanel.hidden));});
+  evInput.addEventListener("change",async()=>{if(busy||sessionActive)return;try{await videoTrack()?.applyConstraints({advanced:[{exposureCompensation:Number(evInput.value)}]});}catch{say("Exposure adjustment unavailable.",true);}});
+  preview.addEventListener("click",async event=>{
+    const track=videoTrack(), caps=cameraCaps();if(!track||busy||sessionActive||!(caps.pointsOfInterest || navigator.mediaDevices?.getSupportedConstraints?.().pointsOfInterest))return;
+    const r=preview.getBoundingClientRect(), fit=Math.min(r.width/preview.videoWidth,r.height/preview.videoHeight), w=preview.videoWidth*fit,h=preview.videoHeight*fit;
+    let x=(event.clientX-r.left-(r.width-w)/2)/w,y=(event.clientY-r.top-(r.height-h)/2)/h;
+    if(x<0||x>1||y<0||y>1)return;if(mirrored)x=1-x;
+    try {await track.applyConstraints({advanced:[{pointsOfInterest:[{x,y}],...(caps.focusMode?.includes?.("single-shot")?{focusMode:"single-shot"}:{})}]});
+      const a=area.getBoundingClientRect();focusMark.style.left=`${event.clientX-a.left}px`;focusMark.style.top=`${event.clientY-a.top}px`;focusMark.hidden=false;clearTimeout(focusTimer);focusTimer=setTimeout(()=>focusMark.hidden=true,650);
+    }catch{}
+  });
+  function startStats() {
+    clearInterval(statsTimer);previousStats=null;autoTier=1;goodSamples=0;
+    const current=peer;
+    statsTimer=setInterval(async()=>{
+      if(statsBusy||peer!==current||current.connectionState!=="connected")return;statsBusy=true;
+      try{const data=await window.SFKPhotoPerformance.sample(current,"out",previousStats);if(!data||peer!==current)return;previousStats=data;statsLabel.textContent=window.SFKPhotoPerformance.label(data);
+        if(qualityMode==="auto"&&!busy){const n=window.SFKPhotoPerformance.nextTier(autoTier,goodSamples,data);goodSamples=n.good;if(n.tier!==autoTier){autoTier=n.tier;tunePreview(current.getSenders().find(s=>s.track?.kind==="video"));}}
+      }catch{}finally{statsBusy=false;}
+    },2000);
+  }
+  function scheduleRecovery(delay=3500) {
+    if(recovering||recoveryTimer)return;
+    if(!recoveryKey){cleanup("Connection lost. Generate a new pairing code to reconnect.");return;}
+    recoveryTimer=setTimeout(()=>{recoveryTimer=null;if(peer?.connectionState!=="connected"||channel?.readyState!=="open")recoverCamera();},delay);
+  }
+  async function recoverCamera(){
+    if(recovering||!recoveryKey)return;
+    const key=recoveryKey, ticket=++generation;recovering=true;connecting=false;
+    clearTimeout(connectTimer);clearInterval(frameTimer);clearInterval(statsTimer);signal?.close();signal=null;unsubscribe?.();unsubscribe=null;
+    if(channel)channel.onclose=null;if(peer)peer.onconnectionstatechange=null;
+    try{channel?.close();peer?.close();}catch{}channel=peer=null;
+    photoAck?.reject(new Error("Connection interrupted."));activePhotoId=null;busy=false;photoLimited=false;sessionReady=sessionActive=false;capture.disabled=true;mirror.disabled=true;flip.disabled=true;countdown.hidden=true;
+    statsLabel.textContent="Reconnecting…";say("Reconnecting automatically… Keep this page open.");
+    const nextRef=ref.parent.doc(key), end=Date.now()+45000;
+    while(ticket===generation&&Date.now()<end){
+      try{const snapshot=await nextRef.get({source:"server"});if(ticket!==generation)return;const data=snapshot.data();if(snapshot.exists&&data?.offer&&!data.answer&&data.expiresAt?.toMillis()>Date.now()){ref=nextRef;initialRoom=data;await connect(true);return;}}catch{}
+      await new Promise(r=>setTimeout(r,1200));
+    }
+    if(ticket===generation)cleanup("Unable to reconnect. Scan a new QR code.");
+  }
+
 
   const app = document.querySelector(".phoneApp");
   // iOS/Android browser toolbars can change the visual viewport after pairing.
@@ -68,7 +134,7 @@
     capture.hidden = mirror.hidden = !connected;
     mirror.disabled = !connected || sessionActive || busy;
     fitVisibleViewport();
-    capture.disabled = !sessionReady || sessionActive;
+    capture.disabled = !connected || !sessionReady || sessionActive || peer?.connectionState === "disconnected" || peer?.connectionState === "failed";
     capture.textContent = `📸 ${label}`;
     capture.setAttribute("aria-label", label);
   }
@@ -108,6 +174,7 @@
   }
   const QUALITY = {
     auto: { edge:1920, bitrate:3500000, fps:30 },
+    fluid: { edge:1280, bitrate:4200000, fps:60 },
     smooth: { edge:1280, bitrate:1300000, fps:30 },
     hd: { edge:1920, bitrate:5000000, fps:30 },
     full: { edge:Infinity, bitrate:8000000, fps:30 }
@@ -131,7 +198,7 @@
     // Serialize changes: rotation, quality selection and still transfers can overlap.
     qualityQueue = qualityQueue.catch(() => {}).then(async () => {
       if (!peer || sender.track?.readyState !== "live") return;
-      const profile = QUALITY[qualityMode];
+      const profile = qualityMode === "auto" ? [{edge:960,bitrate:850000,fps:24},{edge:1280,bitrate:2300000,fps:30},{edge:1920,bitrate:4500000,fps:30}][autoTier] : QUALITY[qualityMode];
       const settings = sender.track.getSettings?.() || {};
       const edge = Math.max(preview.videoWidth || settings.width || 1920, preview.videoHeight || settings.height || 1080);
       const scale = Math.max(1, edge / profile.edge);
@@ -160,6 +227,9 @@
     });
   }
   function cleanup(message = "Disconnected.") {
+    generation++;recovering=false;recoveryKey=null;clearTimeout(recoveryTimer);recoveryTimer=null;clearInterval(statsTimer);clearTimeout(focusTimer);tools.hidden=true;evPanel.hidden=true;focusMark.hidden=true;
+    wakeLock?.release().catch(()=>{});wakeLock=null;
+
     clearTimeout(zoomTimer);
     clearTimeout(connectTimer);
     clearInterval(frameTimer);
@@ -184,7 +254,7 @@
     zoomInput.disabled = flip.disabled = false;
     flip.hidden = stop.hidden = true;
     start.hidden = false;
-    start.disabled = false;
+    start.disabled = Boolean(initialRoom?.answer) || Boolean(message.includes("Scan a new QR") || message.includes("Generate a new pairing code"));
     busy = false;
     sessionReady = sessionActive = false;
     updateCaptureButton();
@@ -194,24 +264,26 @@
     const track = stream?.getVideoTracks()[0];
     if (!track || track.readyState !== "live" || !preview.videoWidth || !preview.videoHeight) throw new Error("Camera image not ready.");
     // Use the current full-size camera frame; do not pause or reconfigure the camera for each shot.
-    const canvas = document.createElement("canvas");
     const scale = Math.min(1, 1920 / Math.max(preview.videoWidth, preview.videoHeight));
-    canvas.width = Math.max(1, Math.round(preview.videoWidth * scale));
-    canvas.height = Math.max(1, Math.round(preview.videoHeight * scale));
+    const width = Math.max(1,Math.round(preview.videoWidth*scale)), height = Math.max(1,Math.round(preview.videoHeight*scale));
+    const canvas = typeof OffscreenCanvas !== "undefined" && OffscreenCanvas.prototype.convertToBlob ? new OffscreenCanvas(width,height) : document.createElement("canvas");
+    canvas.width = width;canvas.height = height;
     canvas.getContext("2d", {alpha:false}).drawImage(preview, 0, 0, canvas.width, canvas.height);
-    const encode = quality => new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error("Unable to save image.")), "image/jpeg", quality));
-    let blob = await encode(.86);
-    if (blob.size > 600 * 1024) blob = await encode(.72);
-    if (blob.size > 600 * 1024) {
-      const smaller = document.createElement("canvas");
-      smaller.width = Math.round(canvas.width * .75); smaller.height = Math.round(canvas.height * .75);
-      smaller.getContext("2d", {alpha:false}).drawImage(canvas,0,0,smaller.width,smaller.height);
-      blob = await new Promise((resolve,reject) => smaller.toBlob(b => b ? resolve(b) : reject(new Error("Unable to save image.")), "image/jpeg", .78));
-    }
+    const encode = async quality => {
+      if(canvas.convertToBlob) {try{return await canvas.convertToBlob({type:"image/jpeg",quality});}catch{}}
+      const fallback=canvas.toBlob?canvas:document.createElement("canvas");
+      if(fallback!==canvas){fallback.width=width;fallback.height=height;fallback.getContext("2d",{alpha:false}).drawImage(canvas,0,0);}
+      return new Promise((resolve,reject)=>fallback.toBlob(blob=>blob?resolve(blob):reject(new Error("Unable to save image.")),"image/jpeg",quality));
+    };
+    const available=previousStats?.bandwidth;
+    const budget=Number.isFinite(available)?Math.max(300*1024,Math.min(1000*1024,available/8*.8)):700*1024;
+    let blob=await encode(budget<450*1024?.80:.89);
+    if(blob.size>budget*1.4)blob=await encode(.75);
     return blob;
   }
   async function sendPhoto(id) {
     if (busy || !channel || channel.readyState !== "open") return;
+    const photoChannel=channel, photoPeer=peer;
     busy = true;
     activePhotoId = id;
     let previewLimited = false;
@@ -220,57 +292,60 @@
       showCountdown("✦", "Taking photo…");
       say("Taking photo… ✦");
       const blob = await takePhoto();
+      if(channel!==photoChannel)throw new Error("Connection interrupted.");
       const captureMs = Math.round(performance.now() - startedAt);
       if (blob.size > 64 * 1024 * 1024) throw new Error("This photo exceeds the browser transfer limit. Choose another camera resolution.");
+      if(channel!==photoChannel)throw new Error("Connection interrupted.");
       await prioritizePhotoTransfer(true);
       previewLimited = true;
       const buffer = await blob.arrayBuffer();
-      channel.send(JSON.stringify({ type: "photo", id, bytes: buffer.byteLength, mime: blob.type }));
-      channel.bufferedAmountLowThreshold = 192 * 1024;
+      photoChannel.send(JSON.stringify({ type: "photo", id, bytes: buffer.byteLength, mime: blob.type }));
+      photoChannel.bufferedAmountLowThreshold = 192 * 1024;
       say("Sending photo to the booth…");
       countdown.hidden = true;
-      const maxMessageSize = peer?.sctp?.maxMessageSize;
+      const maxMessageSize = photoPeer?.sctp?.maxMessageSize;
       const chunkSize = maxMessageSize === 0 || maxMessageSize >= 32768 ? 32768 :
         Number.isFinite(maxMessageSize) && maxMessageSize > 0 ? Math.min(16384, maxMessageSize) : 16384;
       for (let offset = 0; offset < buffer.byteLength; offset += chunkSize) {
-        if (channel.readyState !== "open") throw new Error("Connection lost.");
-        if (channel.bufferedAmount > 384 * 1024) await new Promise((resolve, reject) => {
+        if (photoChannel.readyState !== "open") throw new Error("Connection lost.");
+        if (photoChannel.bufferedAmount > 384 * 1024) await new Promise((resolve, reject) => {
           const timer = setTimeout(() => { done(new Error("Connection slowed down.")); }, 30000);
           let finished = false;
-          function done(error) { if (finished) return; finished = true; clearTimeout(timer); channel.removeEventListener("bufferedamountlow", drained); channel.removeEventListener("close", closed); error ? reject(error) : resolve(); }
+          function done(error) { if (finished) return; finished = true; clearTimeout(timer); photoChannel.removeEventListener("bufferedamountlow", drained); photoChannel.removeEventListener("close", closed); error ? reject(error) : resolve(); }
           function drained() { done(); }
           function closed() { done(new Error("Connection lost.")); }
-          channel.addEventListener("bufferedamountlow", drained);
-          channel.addEventListener("close", closed);
-          if (channel.readyState !== "open") closed();
-          else if (channel.bufferedAmount <= channel.bufferedAmountLowThreshold) drained();
+          photoChannel.addEventListener("bufferedamountlow", drained);
+          photoChannel.addEventListener("close", closed);
+          if (photoChannel.readyState !== "open") closed();
+          else if (photoChannel.bufferedAmount <= photoChannel.bufferedAmountLowThreshold) drained();
         });
         // A view avoids copying every chunk into another JS ArrayBuffer.
-        channel.send(new Uint8Array(buffer, offset, Math.min(chunkSize, buffer.byteLength - offset)));
+        photoChannel.send(new Uint8Array(buffer, offset, Math.min(chunkSize, buffer.byteLength - offset)));
         // Keep the camera preview and controls responsive during a large still.
         if ((offset + chunkSize) % (256 * 1024) < chunkSize) await new Promise((resolve) => setTimeout(resolve, 0));
       }
       const acknowledgment = waitForPhotoAck(id);
-      try { channel.send(JSON.stringify({ type: "photo-end", id })); }
+      try { photoChannel.send(JSON.stringify({ type: "photo-end", id })); }
       catch (error) { photoAck?.reject(error); }
       await acknowledgment;
       countdown.hidden = true;
       say("Photo received • Get ready for the next shot");
       console.info("Photobooth phone capture and transfer", { bytes:blob.size, captureMs, transferMs:Math.round(performance.now()-startedAt-captureMs) });
     } catch (error) {
-      if (channel?.readyState === "open") sendState({ type: "photo-error", id });
+      if (channel===photoChannel && channel?.readyState === "open") sendState({ type: "photo-error", id });
       countdown.hidden = true;
-      if (channel?.readyState === "open") say(error.message || "Could not take photo.", true);
+      if (channel===photoChannel && channel?.readyState === "open") say(error.message || "Could not take photo.", true);
     } finally {
       photoAck?.id === id && photoAck.reject(new Error("Photo transfer stopped."));
-      if (previewLimited) await prioritizePhotoTransfer(false);
-      if (activePhotoId === id) activePhotoId = null;
-      busy = false;
+      if (activePhotoId === id) {if (previewLimited) await prioritizePhotoTransfer(false);activePhotoId = null;busy = false;}
     }
   }
 
-  async function connect() {
+  async function connect(reuse = false) {
+    // A click event is not a recovery request.
+    reuse = reuse === true;
     if (connecting || peer) return;
+    const ticket=++generation;
     connecting = true;
     start.disabled = true;
     try {
@@ -279,14 +354,17 @@
       say("Starting camera…");
       const data = initialRoom;
       if (!data?.offer || data.answer || !data.expiresAt || data.expiresAt.toMillis() < Date.now()) throw new Error("This code has expired or was already used. Generate a new code on the photobooth screen.");
-      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: mode }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate:{ideal:30} }, audio: false });
+      if (!reuse || !videoTrack() || videoTrack().readyState !== "live") stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: mode }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate:{ideal:30} }, audio: false });
+      if(ticket!==generation){stream?.getTracks().forEach(t=>t.stop());return;}
       preview.srcObject = stream;
       await preview.play();
       area.classList.add("is-live");
       // Initial local default; the connected booth supplies the shared mirror state.
-      applyMirror(mode === "user");
-      configureZoom();
-      peer = new RTCPeerConnection({ iceServers: await signaling.iceServers() });
+      if(!reuse) {applyMirror(mode === "user");configureZoom();}
+      await configureCameraTools();wakeScreen();
+      const iceServers=await signaling.iceServers();
+      if(ticket!==generation)return;
+      peer = new RTCPeerConnection({ iceServers });
       const fast = data.signalingVersion === 2;
       if (fast) signal = signaling.create(peer, ref, "phone");
       stream.getTracks().forEach((track) => tunePreview(peer.addTrack(track, stream)));
@@ -295,22 +373,25 @@
         channel.onopen = () => {
           clearTimeout(connectTimer);
           signal?.close(); unsubscribe?.(); unsubscribe = null;
-          connecting = false;
+          connecting = false; recovering=false;
+          tools.hidden=false;startStats();wakeScreen();
           start.hidden = true; flip.hidden = stop.hidden = false;
           document.getElementById("phoneZoomControl").hidden = false;
           sendState({ type:"zoom-state", zoom, digital:Number(area.style.getPropertyValue("--camera-digital-zoom")) || 1, max:Number(zoomInput.max) });
           reportFrame(true);
           clearInterval(frameTimer);
           frameTimer = setInterval(() => reportFrame(), 500);
-          updateCaptureButton();
+          flip.disabled=zoomInput.disabled=false;updateCaptureButton();
           say("Connected • Waiting for booth preview…");
         };
         channel.onmessage = (message) => {
           try {
             const data = JSON.parse(message.data);
-            if (data.type === "capture" && typeof data.id === "string") sendPhoto(data.id);
+            if(data.type === "recovery-key" && /^[a-f0-9]{48}$/.test(data.key)) recoveryKey=data.key;
+            else if(data.type === "camera-disconnect") cleanup("Photobooth disconnected.");
+            else if (data.type === "capture" && typeof data.id === "string") sendPhoto(data.id);
             else if (data.type === "mirror-state" && typeof data.enabled === "boolean") applyMirror(data.enabled);
-            else if (data.type === "camera-quality" && Object.hasOwn(QUALITY, data.mode)) { qualityMode = data.mode; tunePreview(peer?.getSenders().find(s => s.track?.kind === "video")); }
+            else if (data.type === "camera-quality" && Object.hasOwn(QUALITY, data.mode)) { qualityMode = data.mode; const sender=peer?.getSenders().find(s => s.track?.kind === "video");const track=sender?.track; const caps=cameraCaps(); if(track&&caps.frameRate?.max>=30){track.applyConstraints({frameRate:{ideal:qualityMode==="fluid"?Math.min(60,caps.frameRate.max):30}}).catch(()=>{}).finally(()=>tunePreview(sender));}else tunePreview(sender); }
             else if (data.type === "countdown" && Number.isFinite(data.shot) && Number.isFinite(data.total)) {
               zoomInput.disabled = mirror.disabled = true;
               showCountdown(data.value, `Photo ${data.shot} of ${data.total}`);
@@ -348,13 +429,13 @@
             }
           } catch {}
         };
-        channel.onclose = () => cleanup("Photobooth disconnected. Generate a new pairing code to reconnect.");
+        channel.onclose = () => scheduleRecovery(500);
       };
       peer.onconnectionstatechange = () => {
-        if (peer?.connectionState === "failed" || peer?.connectionState === "closed") cleanup("Connection lost. Generate a new pairing code to reconnect.");
-        else if (peer?.connectionState === "disconnected") { capture.disabled = true; say("Signal interrupted. Reconnecting…"); }
+        if (peer?.connectionState === "failed" || peer?.connectionState === "closed") { if(recovering)cleanup("Reconnect failed. Scan a new QR code.");else scheduleRecovery(500); }
+        else if (peer?.connectionState === "disconnected") { capture.disabled = true; say("Signal interrupted. Reconnecting…");scheduleRecovery(); }
         else if (peer?.connectionState === "connected") {
-          updateCaptureButton();
+          clearTimeout(recoveryTimer);recoveryTimer=null;updateCaptureButton();
           peer.getSenders?.().filter((sender) => sender.track?.kind === "video").forEach((sender) => activePhotoId ? prioritizePhotoTransfer(true) : tunePreview(sender));
         }
       };
@@ -371,9 +452,10 @@
       flip.hidden = stop.hidden = false;
       if (channel?.readyState !== "open") {
         say("Connecting to booth…");
-        connectTimer = setTimeout(() => {if (channel?.readyState !== "open") say("Still connecting. Try a new QR code or check TURN setup.", true);},20000);
+        connectTimer = setTimeout(() => {if (channel?.readyState !== "open") {if(recovering)cleanup("Reconnect timed out. Scan a new QR code.");else say("Still connecting. Try a new QR code or check TURN setup.", true);}},20000);
       }
     } catch (error) {
+      if(ticket!==generation)return;
       cleanup(error?.name === "NotAllowedError" ? "Camera permission denied. Allow camera access and try again." : error.message);
       status.classList.add("error");
     }
@@ -394,6 +476,7 @@
       await preview.play();
       mode = next;
       configureZoom();
+      await configureCameraTools();
       await tunePreview(sender);
       reportFrame(true);
       // Preserve the shared mirror setting when switching camera lenses.
@@ -424,7 +507,7 @@
   });
   flip.addEventListener("click", flipCamera);
   mirror.addEventListener("click", requestMirror);
-  stop.addEventListener("click", () => { ref?.delete().catch(() => {}); cleanup(); });
-  window.addEventListener("pagehide", () => { stream?.getTracks().forEach((track) => track.stop()); try { peer?.close(); } catch {} });
+  stop.addEventListener("click", () => { sendState({type:"camera-disconnect"}); ref?.delete().catch(() => {}); cleanup(); });
+  window.addEventListener("pagehide", () => {sendState({type:"camera-disconnect"});cleanup();});
   init();
 })();

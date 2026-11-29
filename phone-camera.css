@@ -130,3 +130,13 @@ body.is-connected .phoneActions .secondary { font-size: 12px; gap: 4px; padding-
 }
 .phoneApp.is-wide .phoneActions .secondary svg { display: none; }
 .phoneApp.is-wide .phoneActions .secondary { font-size: 10px; padding-inline: 2px; }
+
+/* Optional tools float over the preview, not the reserved action dock. */
+#phoneCameraTools {position:absolute;inset:6px 6px auto;display:flex;align-items:center;gap:4px;z-index:3;pointer-events:none;min-width:0}
+#phoneNetworkStats {background:#16120fd9;color:#fff3d4;border-radius:8px;padding:5px 7px;font:600 10px/1.2 system-ui;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
+#phoneCameraTools button {pointer-events:auto;border:1px solid #cfa966;background:#211b15dc;color:#ffdf9b;border-radius:8px;min-height:32px;padding:4px 8px;font:700 11px system-ui;touch-action:manipulation}
+#phoneCameraTools button[aria-pressed="true"],#phoneCameraTools button[aria-expanded="true"] {background:#f3c16b;color:#211609}
+#phoneExposurePanel {position:absolute;inset:42px 6px auto;z-index:4;display:flex;align-items:center;gap:8px;padding:4px 8px;background:#16120fe8;border-radius:8px;font-size:11px}
+#phoneExposurePanel input {flex:1;min-width:0;accent-color:#f3c16b}
+#phoneFocusMark {position:absolute;z-index:3;width:36px;height:36px;border:2px solid #ffe09c;border-radius:7px;transform:translate(-50%,-50%);pointer-events:none}
+.phoneApp.is-tiny:not(.is-wide) #phoneCameraTools {display:none}
