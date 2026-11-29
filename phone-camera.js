@@ -16,6 +16,29 @@
   let ref, stream, peer, channel, mode = "environment", busy = false, zoom = 1, zoomTimer, photoAck, activePhotoId;
   let sessionReady = false, sessionActive = false;
 
+  const app = document.querySelector(".phoneApp");
+  // iOS/Android browser toolbars can change the visual viewport after pairing.
+  // Measure it directly; keep all controls inside that visible rectangle.
+  function fitVisibleViewport() {
+    const vv = window.visualViewport;
+    const width = Math.floor(vv?.width || window.innerWidth);
+    const height = Math.floor(vv?.height || window.innerHeight);
+    if (width < 1 || height < 1) return;
+    const style = document.documentElement.style;
+    style.setProperty("--phone-vv-width", `${width}px`);
+    style.setProperty("--phone-vv-height", `${height}px`);
+    style.setProperty("--phone-vv-left", `${vv?.offsetLeft || 0}px`);
+    style.setProperty("--phone-vv-top", `${vv?.offsetTop || 0}px`);
+    app.classList.toggle("is-short", height <= 460);
+    app.classList.toggle("is-tiny", height <= 300);
+    app.classList.toggle("is-wide", width > height && width >= 400);
+  }
+  window.addEventListener("resize", fitVisibleViewport, {passive:true});
+  window.visualViewport?.addEventListener("resize", fitVisibleViewport, {passive:true});
+  window.visualViewport?.addEventListener("scroll", fitVisibleViewport, {passive:true});
+  window.addEventListener("pageshow", fitVisibleViewport);
+  fitVisibleViewport();
+
   function say(message, error = false) { status.textContent = message; status.classList.toggle("error", error); }
   function showCountdown(value, caption) {
     countdown.hidden = false;
@@ -27,7 +50,10 @@
     try { channel.send(JSON.stringify(message)); return true; } catch { return false; }
   }
   function updateCaptureButton(label = "Start Photo Session") {
-    capture.hidden = channel?.readyState !== "open";
+    const connected = channel?.readyState === "open";
+    document.body.classList.toggle("is-connected", connected);
+    capture.hidden = !connected;
+    fitVisibleViewport();
     capture.disabled = !sessionReady || sessionActive;
     capture.textContent = `📸 ${label}`;
     capture.setAttribute("aria-label", label);
@@ -36,7 +62,7 @@
     if (!sessionReady || sessionActive || busy || channel?.readyState !== "open") return;
     sessionActive = true;
     updateCaptureButton();
-    say("Starting photo session on the booth screen… ✨");
+    say("Starting photo session…");
     if (!sendState({ type:"start-session" })) {
       sessionActive = false;
       updateCaptureButton();
@@ -66,27 +92,52 @@
     zoom = 1;
     applyZoom(1).catch(() => {});
   }
+  const QUALITY = {
+    auto: { edge:1920, bitrate:3500000, fps:30 },
+    smooth: { edge:1280, bitrate:1300000, fps:30 },
+    hd: { edge:1920, bitrate:5000000, fps:30 },
+    full: { edge:Infinity, bitrate:8000000, fps:30 }
+  };
+  let qualityMode = "auto", qualityQueue = Promise.resolve(), photoLimited = false;
+  let lastFrameKey = "", frameTimer;
+  function reportFrame(force = false) {
+    const width = preview.videoWidth, height = preview.videoHeight;
+    if (!width || !height) return;
+    const key = `${width}x${height}`;
+    if (!force && key === lastFrameKey) return;
+    lastFrameKey = key;
+    if (sendState({type:"camera-frame", width, height, orientation:width >= height ? "landscape" : "portrait"})) {
+      if (!busy) tunePreview(peer?.getSenders().find(s => s.track?.kind === "video"));
+    }
+  }
+  preview.addEventListener("resize", () => reportFrame());
+  preview.addEventListener("loadedmetadata", () => reportFrame());
   async function tunePreview(sender) {
-    try {
-      const parameters = sender?.getParameters?.();
-      if (!parameters?.encodings?.length) return;
-      parameters.encodings[0].scaleResolutionDownBy = 2;
-      parameters.encodings[0].maxBitrate = 850000;
-      parameters.encodings[0].maxFramerate = 24;
-      await sender.setParameters(parameters);
-    } catch {} // The camera track remains full resolution for still capture.
+    if (!sender) return;
+    // Serialize changes: rotation, quality selection and still transfers can overlap.
+    qualityQueue = qualityQueue.catch(() => {}).then(async () => {
+      if (!peer || sender.track?.readyState !== "live") return;
+      const profile = QUALITY[qualityMode];
+      const settings = sender.track.getSettings?.() || {};
+      const edge = Math.max(preview.videoWidth || settings.width || 1920, preview.videoHeight || settings.height || 1080);
+      const scale = Math.max(1, edge / profile.edge);
+      try { sender.track.contentHint = "motion"; } catch {}
+      try {
+        const p = sender.getParameters();
+        if (!p.encodings?.length) return;
+        p.encodings[0].scaleResolutionDownBy = photoLimited ? Math.max(scale, edge / 960, 1) : scale;
+        p.encodings[0].maxBitrate = photoLimited ? 350000 : profile.bitrate;
+        p.encodings[0].maxFramerate = profile.fps;
+        p.degradationPreference = "maintain-framerate";
+        try { await sender.setParameters(p); }
+        catch { delete p.degradationPreference; await sender.setParameters(p); }
+      } catch {} // Browser-native WebRTC adaptation remains available.
+    });
+    return qualityQueue;
   }
   async function prioritizePhotoTransfer(limited) {
-    const sender = peer?.getSenders?.().find((item) => item.track?.kind === "video");
-    try {
-      const parameters = sender?.getParameters?.();
-      if (!parameters?.encodings?.length) return;
-      // Reduce network-preview bandwidth briefly without changing the local camera track.
-      parameters.encodings[0].scaleResolutionDownBy = limited ? 3 : 2;
-      parameters.encodings[0].maxBitrate = limited ? 180000 : 850000;
-      parameters.encodings[0].maxFramerate = limited ? 20 : 24;
-      await sender.setParameters(parameters);
-    } catch {} // Some browsers do not support updating sender encodings.
+    photoLimited = limited;
+    return tunePreview(peer?.getSenders?.().find(item => item.track?.kind === "video"));
   }
   function waitForPhotoAck(id) {
     return new Promise((resolve, reject) => {
@@ -97,6 +148,8 @@
   function cleanup(message = "Disconnected.") {
     clearTimeout(zoomTimer);
     clearTimeout(connectTimer);
+    clearInterval(frameTimer);
+    lastFrameKey = ""; photoLimited = false; qualityMode = "auto";
     signal?.close(); signal = null;
     unsubscribe?.(); unsubscribe = null;
     connecting = false;
@@ -113,7 +166,7 @@
     area.style.removeProperty("--camera-digital-zoom");
     countdown.hidden = true;
     document.getElementById("phoneZoomControl").hidden = true;
-    zoomInput.disabled = false;
+    zoomInput.disabled = flip.disabled = false;
     flip.hidden = stop.hidden = true;
     start.hidden = false;
     start.disabled = false;
@@ -187,7 +240,7 @@
       catch (error) { photoAck?.reject(error); }
       await acknowledgment;
       countdown.hidden = true;
-      say("Photo received! Getting ready for the next shot. ✨");
+      say("Photo received • Get ready for the next shot");
       console.info("Photobooth phone capture and transfer", { bytes:blob.size, captureMs, transferMs:Math.round(performance.now()-startedAt-captureMs) });
     } catch (error) {
       if (channel?.readyState === "open") sendState({ type: "photo-error", id });
@@ -211,7 +264,7 @@
       say("Starting camera…");
       const data = initialRoom;
       if (!data?.offer || data.answer || !data.expiresAt || data.expiresAt.toMillis() < Date.now()) throw new Error("This code has expired or was already used. Generate a new code on the photobooth screen.");
-      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: mode }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: mode }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate:{ideal:30} }, audio: false });
       preview.srcObject = stream;
       await preview.play();
       area.classList.add("is-live");
@@ -230,25 +283,29 @@
           start.hidden = true; flip.hidden = stop.hidden = false;
           document.getElementById("phoneZoomControl").hidden = false;
           sendState({ type:"zoom-state", zoom, digital:Number(area.style.getPropertyValue("--camera-digital-zoom")) || 1, max:Number(zoomInput.max) });
+          reportFrame(true);
+          clearInterval(frameTimer);
+          frameTimer = setInterval(() => reportFrame(), 500);
           updateCaptureButton();
-          say("Connected! Waiting for the booth preview… ✨");
+          say("Connected • Waiting for booth preview…");
         };
         channel.onmessage = (message) => {
           try {
             const data = JSON.parse(message.data);
             if (data.type === "capture" && typeof data.id === "string") sendPhoto(data.id);
+            else if (data.type === "camera-quality" && Object.hasOwn(QUALITY, data.mode)) { qualityMode = data.mode; tunePreview(peer?.getSenders().find(s => s.track?.kind === "video")); }
             else if (data.type === "countdown" && Number.isFinite(data.shot) && Number.isFinite(data.total)) {
               zoomInput.disabled = true;
               showCountdown(data.value, `Photo ${data.shot} of ${data.total}`);
               say(`Photo ${data.shot}/${data.total}: ${data.value === "SMILE" ? "Smile!" : "Get ready!"}`);
             } else if (data.type === "session-ready") {
               sessionReady = true;
-              if (!sessionActive) { updateCaptureButton(); say("Ready! Start the photo session here or on the booth screen. ✨"); }
+              if (!sessionActive) { updateCaptureButton(); say("Connected • Ready to take photos"); }
             } else if (data.type === "session-start" || data.type === "session-busy") {
               sessionActive = true;
               zoomInput.disabled = flip.disabled = true;
               updateCaptureButton();
-              say(data.type === "session-busy" ? "A photo session is already running. Please wait…" : "Photo session started! Get ready to pose. ✨");
+              say(data.type === "session-busy" ? "Photo session in progress…" : "Session started • Get ready!");
             } else if (data.type === "session-unavailable") {
               sessionActive = sessionReady = false;
               updateCaptureButton();
@@ -261,14 +318,14 @@
               sessionActive = false;
               sessionReady = true;
               zoomInput.disabled = flip.disabled = false;
-              updateCaptureButton("Start Another Session");
-              say("Session complete! View your photocard on the booth screen, or take another. ✨");
+              updateCaptureButton("Take More Photos");
+              say("Session complete! View your photos on the booth.");
             } else if (data.type === "session-error") {
               countdown.hidden = true;
               sessionActive = false;
               sessionReady = true;
               zoomInput.disabled = flip.disabled = false;
-              updateCaptureButton("Retry Photo Session");
+              updateCaptureButton("Retry Session");
               say("Photo session interrupted. Check the booth screen, then retry.", true);
             }
           } catch {}
@@ -295,8 +352,8 @@
       start.hidden = true;
       flip.hidden = stop.hidden = false;
       if (channel?.readyState !== "open") {
-        say("Pairing… keep this page open.");
-        connectTimer = setTimeout(() => {if (channel?.readyState !== "open") say("Still connecting. Different networks may need a TURN relay. Try a new QR code if it does not connect.", true);},20000);
+        say("Connecting to booth…");
+        connectTimer = setTimeout(() => {if (channel?.readyState !== "open") say("Still connecting. Try a new QR code or check TURN setup.", true);},20000);
       }
     } catch (error) {
       cleanup(error?.name === "NotAllowedError" ? "Camera permission denied. Allow camera access and try again." : error.message);
@@ -309,7 +366,7 @@
     flip.disabled = true;
     const next = mode === "environment" ? "user" : "environment";
     try {
-      const replacement = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: next }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+      const replacement = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: next }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate:{ideal:30} }, audio: false });
       const sender = peer.getSenders().find((item) => item.track?.kind === "video");
       if (!sender) throw new Error("Video connection unavailable.");
       await sender.replaceTrack(replacement.getVideoTracks()[0]);
@@ -320,6 +377,7 @@
       mode = next;
       configureZoom();
       await tunePreview(sender);
+      reportFrame(true);
       area.classList.toggle("is-front", mode === "user");
       say(`${mode === "user" ? "Front" : "Rear"} camera ready. ✨`);
     } catch (error) { say("Could not switch camera. Try again.", true); }
@@ -336,7 +394,7 @@
       if (!snapshot.exists || !snapshot.data()?.expiresAt || snapshot.data().expiresAt.toMillis() < Date.now() || snapshot.data().answer) throw new Error("Pairing code expired or already used. Get a new one from the photobooth.");
       initialRoom = snapshot.data();
       start.disabled = false;
-      say("Ready! Tap below to allow camera and connect.");
+      say("Ready to connect. Allow camera access below.");
     } catch (error) { say(error.message || "Pairing unavailable. Check your connection.", true); }
   }
   start.addEventListener("click", connect);

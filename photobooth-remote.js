@@ -25,6 +25,10 @@
     if (typeof event.data === "string") {
       let message;
       try { message = JSON.parse(event.data); } catch { return; }
+      if (message.type === "camera-frame") {
+        if (Number.isInteger(message.width) && Number.isInteger(message.height) && message.width > 0 && message.height > 0 && message.width <= 8192 && message.height <= 8192) session.onFrame?.(message);
+        return;
+      }
       if (message.type === "zoom-state") {
         if (Number.isFinite(message.zoom) && Number.isFinite(message.digital)) session.onZoom?.(message);
         return;
@@ -87,7 +91,7 @@
     session.ref?.delete().catch(() => {});
   }
 
-  async function createRoom({ onStream, onStatus, onDisconnected, onZoom, onStart }) {
+  async function createRoom({ onStream, onStatus, onDisconnected, onZoom, onStart, onFrame }) {
     disconnect();
     if (!window.isSecureContext || !window.RTCPeerConnection || !crypto?.getRandomValues) throw new Error("Phone pairing requires HTTPS and WebRTC.");
     if (!window.firebase?.firestore) throw new Error("Firebase is unavailable. Check your connection.");
@@ -97,7 +101,7 @@
     crypto.getRandomValues(bytes);
     const id = Array.from(bytes, (n) => n.toString(16).padStart(2, "0")).join("");
     const iceServers = await signaling.iceServers();
-    const session = { id, ref: db.collection("photoboothPairs").doc(id), peer: new RTCPeerConnection({ iceServers }), onStatus, onDisconnected, onZoom, onStart, pending: null };
+    const session = { id, ref: db.collection("photoboothPairs").doc(id), peer: new RTCPeerConnection({ iceServers }), onStatus, onDisconnected, onZoom, onStart, onFrame, pending: null };
     room = session;
     const peer = session.peer;
     session.signal = signaling.create(peer, session.ref, "host");
@@ -116,7 +120,12 @@
       onStatus("Phone connected. Ready for photos!", true);
     };
     session.channel.onclose = () => { if (room === session) { failPending(session, "Phone camera disconnected."); onDisconnected(); } };
-    peer.ontrack = (event) => { if (room === session) onStream(event.streams[0] || new MediaStream([event.track])); };
+    peer.ontrack = (event) => {
+      if (room !== session) return;
+      // A small playout target where available; browsers may ignore it.
+      try { if ("jitterBufferTarget" in event.receiver) event.receiver.jitterBufferTarget = 80; } catch {}
+      onStream(event.streams[0] || new MediaStream([event.track]));
+    };
     peer.onconnectionstatechange = () => {
       if (room !== session) return;
       if (peer.connectionState === "failed" || peer.connectionState === "closed") { failPending(session, "Phone connection lost."); onDisconnected(); }

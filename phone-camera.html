@@ -3,25 +3,39 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-  <meta name="theme-color" content="#171310" />
+  <meta name="theme-color" content="#15120f" />
   <meta name="referrer" content="no-referrer" />
-  <title>Phone Camera • St. Faustina Feast Day</title>
+  <title>Phone Camera • SFK Photobooth</title>
   <link rel="icon" href="icons/icon-192.png" />
-  <link rel="stylesheet" href="phone-camera.css?v=4-landscape-shooting" />
+  <link rel="stylesheet" href="phone-camera.css?v=9-phone-hd-orientation" />
 </head>
 <body>
   <main class="phoneApp">
-    <header><div class="brand">✦ <span>Grade 8 • St. Faustina Kowalska</span> ✦</div><h1>Phone Camera</h1><p>Photobooth camera for Happy Feast Day, St. Faustina!</p></header>
-    <section class="cameraArea" aria-label="Phone camera preview"><video id="phonePreview" autoplay playsinline muted></video><div class="cameraDecor" aria-hidden="true"><span>✧ ♥ ✧</span><span>✦</span></div><div id="phonePlaceholder">✦<small>Your live camera will appear here</small></div><div id="phoneCountdown" class="phoneCountdown" role="status" aria-live="assertive" hidden><strong id="phoneCountdownNumber">3</strong><small id="phoneCountdownCaption">Get ready!</small></div></section>
-    <p id="phoneStatus" role="status" aria-live="polite">Checking your pairing code…</p>
-    <label id="phoneZoomControl" class="phoneZoomControl" hidden><span>Zoom <b id="phoneZoomValue">1.0×</b></span><input id="phoneZoom" type="range" min="1" max="3" value="1" step="0.1" aria-label="Phone camera zoom" /></label>
-    <div class="phoneActions"><button id="phoneStart" type="button" disabled>Allow Camera &amp; Connect</button><button id="phoneCapture" class="phoneShutter" type="button" aria-label="Start photo session" disabled hidden><span aria-hidden="true">📸</span> Start Photo Session</button><button id="phoneFlip" type="button" hidden>↻ Flip Camera</button><button id="phoneStop" type="button" hidden>Disconnect</button></div>
-    <p class="phoneHint">Hold the phone upright or rotate it sideways for landscape shots. Keep this page open, then start the session here or on the booth screen. Choose the photocard shape on the booth screen.</p>
+    <header class="phoneHeader">
+      <div class="headerTitle"><span class="brand">SFK PHOTOBOOTH</span><h1>Phone Camera</h1></div>
+      <span class="headerMark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h3l2-3h6l2 3h3a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/><circle cx="12" cy="14" r="4"/></svg></span>
+    </header>
+    <section class="cameraArea" aria-label="Phone camera preview">
+      <video id="phonePreview" autoplay playsinline muted></video>
+      <div id="phonePlaceholder"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="3"/><path d="m8 6 2-3h4l2 3"/><circle cx="12" cy="13" r="4"/></svg><small>Camera preview</small></div>
+      <div id="phoneCountdown" class="phoneCountdown" role="status" aria-live="assertive" hidden><strong id="phoneCountdownNumber">3</strong><small id="phoneCountdownCaption">Get ready!</small></div>
+    </section>
+    <section class="phoneControls" aria-label="Camera controls">
+      <p id="phoneStatus" role="status" aria-live="polite">Checking pairing code…</p>
+      <label id="phoneZoomControl" class="phoneZoomControl" hidden><span>Zoom <b id="phoneZoomValue">1.0×</b></span><input id="phoneZoom" type="range" min="1" max="3" value="1" step="0.1" aria-label="Phone camera zoom" /></label>
+      <div class="phoneActions">
+        <button id="phoneStart" type="button" disabled>Allow Camera &amp; Connect</button>
+        <button id="phoneCapture" class="phoneShutter" type="button" aria-label="Start photo session" disabled hidden>📸 Start Photo Session</button>
+        <button id="phoneFlip" class="secondary" type="button" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5.5 8a7 7 0 0 1 11.8-3L20 8M4 16l2.7 3A7 7 0 0 0 18.5 16"/></svg> Flip Camera</button>
+        <button id="phoneStop" class="secondary" type="button" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 3v9M7.1 5.7a8 8 0 1 0 9.8 0"/></svg> Disconnect</button>
+      </div>
+      <p class="phoneHint">Keep this page open. Rotate for landscape shots.</p>
+    </section>
   </main>
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
   <script src="firebase-config.js?v=phone-login-v8"></script>
-  <script src="photobooth-signaling.js?v=6-fast-camera"></script>
-  <script src="phone-camera.js?v=6-fast-camera"></script>
+  <script src="photobooth-signaling.js?v=9-phone-hd-orientation"></script>
+  <script src="phone-camera.js?v=9-phone-hd-orientation"></script>
 </body>
 </html>

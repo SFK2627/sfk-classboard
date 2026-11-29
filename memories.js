@@ -7369,8 +7369,30 @@ function syncPhotoboothCaptureButton() {
   button.innerHTML = `<span aria-hidden="true">&#128247;</span> ${layout.shots > 1 ? `Start ${layout.shots}-Photo Session` : "Take Photo"}`;
 }
 
+function sendPhotoboothPhoneQuality() {
+  const mode = document.getElementById("photoboothPhoneQuality")?.value || "auto";
+  window.SFKPhoneCamera?.sendControl({type:"camera-quality", mode});
+}
+function syncPhotoboothPhoneFrame() {
+  if (photoBoothState.source !== "phone") return;
+  const video = document.getElementById("photoboothVideo");
+  const w = video?.videoWidth, h = video?.videoHeight;
+  if (!w || !h || !video.srcObject) return;
+  const orientation = w >= h ? "landscape" : "portrait";
+  photoBoothState.phoneOrientation = orientation;
+  const stage = document.getElementById("photoboothStage");
+  if (stage) { stage.classList.add("is-phone-live"); stage.dataset.phoneOrientation = orientation; }
+  const text = document.getElementById("photoboothPhoneFrame");
+  if (text) text.textContent = `${w} × ${h} • ${orientation === "portrait" ? "Portrait" : "Landscape"} live`;
+  if (!photoBoothState.busy && !photoBoothState.resultBlob && photoBoothState.feastOrientation !== orientation) {
+    photoBoothState.feastOrientation = orientation;
+    updatePhotoboothThemeUi();
+  }
+}
 function syncPhotoboothCameraSourceUi() {
   const phone = photoBoothState.source === "phone";
+  const quality = document.getElementById("photoboothPhoneQuality");
+  if (quality) quality.onchange = sendPhotoboothPhoneQuality;
   ["photoboothUseWebcam", "photoboothUsePhone"].forEach((id) => {
     const button = document.getElementById(id);
     if (!button) return;
@@ -7462,23 +7484,26 @@ async function startPhotoboothPhonePairing() {
       onStatus: (message, ready) => {
         if (attempt !== photoBoothState.pairAttempt || photoBoothState.source !== "phone") return;
         setPhotoboothPhoneStatus(message);
-        if (ready) { clearTimeout(photoBoothState.pairHintTimer); document.getElementById("photoboothPairOverlay").hidden = true; }
+        if (ready) { sendPhotoboothPhoneQuality(); syncPhotoboothPhoneFrame(); clearTimeout(photoBoothState.pairHintTimer); document.getElementById("photoboothPairOverlay").hidden = true; }
         if (ready && document.getElementById("photoboothVideo")?.videoWidth) window.SFKPhoneCamera?.sendControl({ type:"session-ready" });
       },
       onStream: async (stream) => {
         if (attempt !== photoBoothState.pairAttempt || photoBoothState.source !== "phone") return;
         photoBoothState.stream = stream;
         const video = document.getElementById("photoboothVideo");
+        video.onresize = syncPhotoboothPhoneFrame;
         video.srcObject = stream;
         video.addEventListener("loadedmetadata", () => {
           if (attempt === photoBoothState.pairAttempt && photoBoothState.source === "phone" && !photoBoothState.busy) window.SFKPhoneCamera?.sendControl({ type:"session-ready" });
         }, { once:true });
         await video.play().catch(() => {});
+        syncPhotoboothPhoneFrame();
         applyPhotoboothLiveFilter();
         document.getElementById("photoboothPairOverlay").hidden = true;
         const label = document.getElementById("photoboothLiveLabel"); if (label) label.textContent = "Phone camera live";
         if (video.videoWidth && !photoBoothState.busy) window.SFKPhoneCamera?.sendControl({ type:"session-ready" });
       },
+      onFrame: () => { if (attempt === photoBoothState.pairAttempt) syncPhotoboothPhoneFrame(); },
       onStart: () => {
         if (attempt !== photoBoothState.pairAttempt || photoBoothState.source !== "phone" || document.getElementById("photoboothModal")?.hidden) return;
         startPhotoboothCaptureSequence({ fromPhone:true });
@@ -7574,7 +7599,13 @@ function stopPhotoboothCamera() {
   }
   photoBoothState.stream = null;
   const video = document.getElementById("photoboothVideo");
-  if (video) video.srcObject = null;
+  if (video) { video.onresize = null; video.srcObject = null; }
+  const stage = document.getElementById("photoboothStage");
+  stage?.classList.remove("is-phone-live");
+  if (stage) delete stage.dataset.phoneOrientation;
+  photoBoothState.phoneOrientation = null;
+  photoBoothState.sessionOrientation = null;
+  const frame = document.getElementById("photoboothPhoneFrame"); if (frame) frame.textContent = "Waiting for live video…";
 }
 
 async function startPhotoboothCamera({ deviceId = photoBoothState.deviceId, facingMode = photoBoothState.facingMode } = {}) {
@@ -7743,13 +7774,6 @@ async function capturePhotoboothFrame(shotIndex = 0) {
   const video = document.getElementById("photoboothVideo");
   if (!video || !video.videoWidth || !video.videoHeight) throw new Error("Camera image is not ready yet.");
   const startedAt = performance.now();
-  const plan = getPhotoboothCanvasPlan(photoBoothState.layout, photoBoothState.theme);
-  const slot = plan.slots[shotIndex] || plan.slots[0];
-  const scale = photoBoothState.theme === "feast-faustina" ? 2 : 1;
-  // A shot only needs the pixels its slot can show in the final photocard.
-  // Crop and filter the optimized phone frame once at export size.
-  const targetWidth = Math.ceil(slot.w * scale);
-  const targetHeight = Math.ceil(slot.h * scale);
   let photo = video;
   if (photoBoothState.source === "phone") {
     setPhotoboothStatus("Taking a high-quality photo on the phone…");
@@ -7769,6 +7793,17 @@ async function capturePhotoboothFrame(shotIndex = 0) {
   const width = photo.width || photo.videoWidth;
   const height = photo.height || photo.videoHeight;
   if (photoBoothState.source === "phone") setPhotoboothStatus("Photo received. Preparing the next shot…");
+  // Lock the output orientation from the first actual still, not screen rotation.
+  // Later shots retain the same card layout even if the phone is turned mid-session.
+  if (photoBoothState.source === "phone" && shotIndex === 0) {
+    photoBoothState.sessionOrientation = width >= height ? "landscape" : "portrait";
+    photoBoothState.feastOrientation = photoBoothState.sessionOrientation;
+    updatePhotoboothThemeUi();
+  }
+  const plan = getPhotoboothCanvasPlan(photoBoothState.layout, photoBoothState.theme);
+  const slot = plan.slots[shotIndex] || plan.slots[0];
+  const scale = photoBoothState.theme === "feast-faustina" ? 2 : 1;
+  const targetWidth = Math.ceil(slot.w * scale), targetHeight = Math.ceil(slot.h * scale);
   const canvas = document.createElement("canvas");
   canvas.width = targetWidth;
   canvas.height = targetHeight;
@@ -7784,9 +7819,17 @@ async function capturePhotoboothFrame(shotIndex = 0) {
     let cropWidth = width / digitalZoom;
     let cropHeight = height / digitalZoom;
     const slotRatio = targetWidth / targetHeight;
-    if (cropWidth / cropHeight > slotRatio) cropWidth = cropHeight * slotRatio;
-    else cropHeight = cropWidth / slotRatio;
-    ctx.drawImage(photo,(width-cropWidth)/2,(height-cropHeight)/2,cropWidth,cropHeight,0,0,targetWidth,targetHeight);
+    if (photoBoothState.source === "phone") {
+      // Preserve the entire frame inside the selected template; only explicit zoom crops.
+      const fit = Math.min(targetWidth / cropWidth, targetHeight / cropHeight);
+      const dw = cropWidth * fit, dh = cropHeight * fit;
+      ctx.fillStyle = "#111"; ctx.fillRect(0,0,targetWidth,targetHeight);
+      ctx.drawImage(photo,(width-cropWidth)/2,(height-cropHeight)/2,cropWidth,cropHeight,(targetWidth-dw)/2,(targetHeight-dh)/2,dw,dh);
+    } else {
+      if (cropWidth / cropHeight > slotRatio) cropWidth = cropHeight * slotRatio;
+      else cropHeight = cropWidth / slotRatio;
+      ctx.drawImage(photo,(width-cropWidth)/2,(height-cropHeight)/2,cropWidth,cropHeight,0,0,targetWidth,targetHeight);
+    }
     ctx.restore();
     if (photoBoothState.source === "phone") console.info("Photobooth photo preparation", { originalWidth:width, originalHeight:height, slotWidth:targetWidth, slotHeight:targetHeight, ms:Math.round(performance.now()-startedAt) });
     return canvas;
@@ -7814,6 +7857,7 @@ async function startPhotoboothCaptureSequence({ fromPhone = false } = {}) {
   if (photoBoothState.resultBlob) resetPhotoboothResult({ keepCamera:true, quiet:true });
   syncPhotoboothSettingsFromUi();
   const layout = PHOTOBOOTH_LAYOUTS[photoBoothState.layout] || PHOTOBOOTH_LAYOUTS.single;
+  photoBoothState.sessionOrientation = null;
   photoBoothState.busy = true;
   if (photoBoothState.theme === "feast-faustina") getEmbeddedFeastPortrait().catch(() => {});
   if (photoBoothState.source === "phone") window.SFKPhoneCamera?.sendControl({ type:"session-start" });
@@ -7884,7 +7928,8 @@ function getPhotoboothCanvasPlan(layout, theme = photoBoothState.theme) {
     ]};
   }
   if (layout === "single") {
-    const width=1200,height=1500;
+    const landscape = photoBoothState.source === "phone" && (photoBoothState.sessionOrientation || photoBoothState.phoneOrientation) === "landscape";
+    const width=landscape ? 1600 : 1200, height=landscape ? 1100 : 1500;
     return {width,height,footer,slots:[{x:outer,y:outer,w:width-outer*2,h:height-footer-outer*2}]};
   }
   const count = layout === "strip2" ? 2 : layout === "strip3" ? 3 : 4;

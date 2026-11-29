@@ -1,20 +1,121 @@
-:root{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#fff7df;background:#15120f}*{box-sizing:border-box}body{margin:0;min-height:100dvh;background:radial-gradient(ellipse at 50% 0%,#5e431b 0%,#271d15 40%,#100f10 100%)}.phoneApp{max-width:700px;min-height:100dvh;margin:auto;display:flex;flex-direction:column;gap:14px;padding:clamp(16px,4vw,32px) clamp(16px,4vw,28px) calc(22px + env(safe-area-inset-bottom))}.phoneApp header{text-align:center}.brand{font-size:.74rem;color:#ffdf7c;letter-spacing:.06em;text-transform:uppercase;font-weight:800}.phoneApp h1{margin:10px 0 3px;font:700 clamp(2rem,8vw,3.4rem)/1.05 Georgia,serif;color:#ffe5a0}.phoneApp header p{margin:0;font-size:.9rem;color:#e6d8ba}.cameraArea{position:relative;flex:1;min-height:38dvh;max-height:65dvh;overflow:hidden;border:3px solid #ddad43;border-radius:22px;background:#211c18;box-shadow:0 0 0 5px #302217,0 20px 60px #0008}.cameraArea video{display:block;width:100%;height:100%;object-fit:cover}.cameraArea.is-front video{transform:scaleX(-1)}#phonePlaceholder{position:absolute;inset:0;display:grid;align-content:center;justify-items:center;gap:16px;font:4rem Georgia,serif;color:#e8bf5a}#phonePlaceholder small{font:700 .85rem system-ui;text-align:center;color:#ffefcc}.cameraArea.is-live #phonePlaceholder{display:none}.cameraDecor{position:absolute;inset:14px;pointer-events:none;border:1px solid #e5c77b88;border-radius:13px}.cameraDecor span{position:absolute;color:#ffdc75;text-shadow:0 0 14px #dfac59}.cameraDecor span:first-child{left:14px;top:10px}.cameraDecor span:last-child{right:14px;bottom:8px}#phoneStatus{text-align:center;min-height:1.5em;margin:0;color:#ffdf84;font-size:.9rem;font-weight:700}#phoneStatus.error{color:#ffb3a0}.phoneActions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}.phoneActions button{border:1px solid #e2bf6e;border-radius:999px;background:#e4ae38;color:#1d160e;padding:13px 20px;min-height:50px;font:800 .9rem system-ui;cursor:pointer}.phoneActions button:disabled{opacity:.5;cursor:wait}.phoneActions button:not(#phoneStart){background:#29221b;color:#ffdc8f}.phoneActions button[hidden]{display:none}.phoneHint{font-size:.79rem;text-align:center;line-height:1.5;color:#dfd1b4;margin:0 auto;max-width:430px}
-.phoneCountdown{position:absolute;inset:0;display:grid;place-content:center;gap:4px;text-align:center;background:#120e11aa;text-shadow:0 4px 18px #000;color:#ffdc68;z-index:5}.phoneCountdown[hidden],.phoneZoomControl[hidden]{display:none!important}.phoneCountdown strong{font:900 clamp(4rem,22vw,8rem)/1 Georgia,serif}.phoneCountdown small{font:800 .95rem system-ui;color:white}.phoneZoomControl{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:9px 15px;border:1px solid #c39942;border-radius:15px;background:#292018}.phoneZoomControl span{font-size:.82rem;font-weight:800;white-space:nowrap}.phoneZoomControl b{color:#ffe08f}.phoneZoomControl input{flex:1;accent-color:#f7c600;min-width:80px;touch-action:manipulation}.cameraArea video{transform:scale(var(--camera-digital-zoom,1))}.cameraArea.is-front video{transform:scaleX(-1) scale(var(--camera-digital-zoom,1))}
-.phoneActions #phoneCapture{flex:1 1 100%;max-width:410px;min-height:62px;border:2px solid #fff3b3;border-radius:18px;background:linear-gradient(135deg,#ffe489,#f8bc38 58%,#e99623);color:#211406;font-size:1.05rem;box-shadow:0 5px 0 #865716,0 11px 22px #0006}.phoneActions #phoneCapture:disabled{opacity:.58;box-shadow:none}.phoneActions #phoneCapture:not(:disabled):active{transform:translateY(3px);box-shadow:0 2px 0 #865716}
-
-/* A horizontal phone keeps the full camera preview beside its shutter and controls. */
-@media(orientation:landscape) and (max-height:620px){
- .phoneApp{max-width:none;min-height:320px;height:100dvh;display:grid;grid-template-columns:minmax(0,1.7fr) minmax(218px,.85fr);grid-template-rows:auto minmax(80px,1fr) auto auto auto;gap:8px;padding:8px max(10px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left))}
- .phoneApp header{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;gap:12px;min-width:0;text-align:left}
- .phoneApp header .brand{font-size:.6rem;white-space:nowrap}.phoneApp header h1{margin:0;font-size:1.15rem;white-space:nowrap}.phoneApp header p{display:none}
- .cameraArea{grid-column:1;grid-row:2/6;min-height:0;max-height:none;height:100%;border-radius:16px}
- .cameraArea video{object-fit:contain;background:#111}
- #phoneStatus{grid-column:2;grid-row:2;align-self:center;font-size:.78rem;line-height:1.3}
- .phoneZoomControl{grid-column:2;grid-row:3;padding:6px 8px;gap:7px}
- .phoneActions{grid-column:2;grid-row:4;gap:6px}
- .phoneActions button{min-height:37px;padding:7px 10px;font-size:.73rem}
- .phoneActions #phoneCapture{min-height:47px;padding:7px 9px;font-size:.85rem}
- .phoneHint{grid-column:2;grid-row:5;max-width:none;font-size:.66rem;line-height:1.25}
- .phoneCountdown strong{font-size:clamp(3rem,17dvh,6rem)}
+:root {
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #fff7e6;
+  background: #15120f;
+  color-scheme: dark;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
-@media(orientation:landscape) and (max-height:380px){.phoneHint{display:none}.phoneApp{grid-template-rows:auto minmax(80px,1fr) auto auto 0}}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
+body { position: fixed; inset: 0; }
+body { background: radial-gradient(ellipse at 50% 0%, #3d2b19 0%, #191510 50%, #100f0e 100%); }
+.phoneApp {
+  /* The visible viewport, not the document height, owns the entire camera UI.
+     JS supplies visualViewport dimensions when browser chrome changes. */
+  position: fixed;
+  top: var(--phone-vv-top, 0px);
+  left: calc(var(--phone-vv-left, 0px) + var(--phone-vv-width, 100vw) / 2);
+  transform: translateX(-50%);
+  width: var(--phone-vv-width, 100vw); max-width: 680px;
+  height: 100vh; height: 100dvh; height: var(--phone-vv-height, 100dvh);
+  margin: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 8px; overflow: hidden;
+  padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+}
+.phoneHeader { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; padding: 2px 2px 1px; }
+.headerTitle { min-width: 0; }
+.brand { display: block; color: #e8be6a; font-size: 10px; font-weight: 800; letter-spacing: .12em; line-height: 1.1; }
+h1 { margin: 3px 0 0; font-size: 20px; line-height: 1.1; letter-spacing: -.035em; }
+.headerMark { display: grid; place-items: center; flex: 0 0 36px; height: 36px; border-radius: 12px; background: #3b2b1b; color: #f2cb7b; }
+.headerMark svg { width: 21px; height: 21px; }
+.cameraArea { position: relative; min-width: 0; min-height: 0; overflow: hidden; isolation: isolate; border: 1px solid #6b5231; border-radius: 16px; background: #090909; }
+.cameraArea video { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: contain; transform: scale(var(--camera-digital-zoom, 1)); }
+.cameraArea.is-front video { transform: scaleX(-1) scale(var(--camera-digital-zoom, 1)); }
+#phonePlaceholder { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 9px; color: #d3ac66; background: radial-gradient(ellipse, #2b2319, #13110f); }
+#phonePlaceholder svg { width: clamp(32px, 12vw, 50px); height: clamp(32px, 12vw, 50px); }
+#phonePlaceholder small { font-size: 12px; color: #c8bca8; }
+.cameraArea.is-live #phonePlaceholder { display: none; }
+.phoneControls { display: grid; gap: 7px; min-width: 0; align-content: start; }
+#phoneStatus { margin: 0; padding: 8px 10px; border-radius: 10px; background: #2a231b; border: 1px solid #443727; font-size: 12px; line-height: 1.3; text-align: center; color: #f6d38d; font-weight: 600; overflow-wrap: anywhere; }
+#phoneStatus.error { background: #39201d; border-color: #754137; color: #ffc4b7; }
+.phoneZoomControl { min-width: 0; display: flex; align-items: center; gap: 12px; border-radius: 10px; background: #211c17; padding: 2px 10px; min-height: 38px; }
+.phoneZoomControl span { white-space: nowrap; font-size: 12px; font-weight: 600; }
+.phoneZoomControl b { color: #f8cf7b; margin-left: 3px; font-variant-numeric: tabular-nums; }
+.phoneZoomControl input { flex: 1; width: 0; min-width: 0; height: 30px; margin: 0; accent-color: #f4c36e; cursor: pointer; }
+.phoneActions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
+.phoneActions button { display: flex; justify-content: center; align-items: center; gap: 7px; min-width: 0; min-height: 44px; border: 1px solid transparent; border-radius: 12px; padding: 8px 10px; font: 700 13px/1.2 system-ui, sans-serif; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.phoneActions button:focus-visible, input:focus-visible { outline: 2px solid #fff1c8; outline-offset: 2px; }
+.phoneActions button:active:not(:disabled) { filter: brightness(.86); }
+.phoneActions button:disabled { opacity: .5; cursor: default; }
+#phoneStart, #phoneCapture { grid-column: 1 / -1; min-height: 48px; background: #f3c16b; color: #211609; font-size: 15px; }
+.phoneActions .secondary { background: #29221a; border-color: #57452e; color: #f9dfad; }
+.secondary svg { width: 17px; height: 17px; flex-shrink: 0; }
+.phoneHint { margin: 0; text-align: center; color: #bcb09b; font-size: 10px; line-height: 1.2; }
+.phoneCountdown { position: absolute; inset: 0; display: grid; place-content: center; gap: 5px; text-align: center; background: #100d0aba; color: #ffdb89; z-index: 5; text-shadow: 0 3px 14px #000; }
+.phoneCountdown strong { font: 900 clamp(36px, 17vmin, 112px)/1 system-ui, sans-serif; }
+.phoneCountdown small { color: white; font-weight: 700; font-size: 14px; }
+@media (max-height: 570px) and (orientation: portrait) {
+  .phoneApp { gap: 5px; }
+  .phoneControls { gap: 5px; }
+  .phoneHint { display: none; }
+  .phoneHeader h1 { font-size: 18px; }
+  .headerMark { width: 32px; height: 32px; flex-basis: 32px; }
+  #phoneStatus { padding: 6px 8px; }
+}
+@media (orientation: landscape) {
+  .phoneApp { max-width: 1100px; grid-template-columns: minmax(0, 1fr) minmax(200px, 32%); grid-template-rows: auto minmax(0, 1fr); }
+  .phoneHeader { grid-column: 1 / -1; }
+  .cameraArea { grid-column: 1; grid-row: 2; }
+  .phoneControls { grid-column: 2; grid-row: 2; align-content: center; gap: 6px; }
+  .phoneHint { display: none; }
+}
+@media (orientation: landscape) and (max-height: 360px) {
+  .phoneApp { gap: 5px; grid-template-rows: minmax(0, 1fr); }
+  .phoneHeader { display: none; }
+  .cameraArea, .phoneControls { grid-row: 1; }
+  #phoneStatus { padding: 5px 7px; font-size: 11px; }
+  .phoneControls { gap: 5px; }
+  .phoneZoomControl { min-height: 32px; }
+  #phoneStart, #phoneCapture { min-height: 44px; font-size: 14px; }
+}
+
+/* Connected mode: reserve the controls dock before allocating preview height.
+   Video dimensions cannot enlarge the grid or move controls offscreen. */
+.phoneControls { grid-row: 3; align-self: end; position: relative; z-index: 2; }
+body.is-connected .phoneHint { display: none; }
+body.is-connected .phoneHeader { padding-block: 0; }
+body.is-connected .headerMark { height: 30px; flex-basis: 30px; border-radius: 9px; }
+body.is-connected h1 { font-size: 17px; }
+body.is-connected .brand { font-size: 9px; }
+body.is-connected .phoneControls { gap: 5px; }
+body.is-connected #phoneStatus { padding: 5px 8px; font-size: 11px; }
+body.is-connected .phoneZoomControl { min-height: 32px; padding-block: 0; }
+body.is-connected .phoneActions { gap: 5px; }
+body.is-connected #phoneCapture { min-height: 46px; }
+body.is-connected .phoneActions .secondary { min-height: 44px; padding-inline: 5px; }
+@media (orientation: landscape) {
+  .phoneControls { grid-row: 2; align-self: center; }
+}
+@media (orientation: landscape) and (max-height: 360px) {
+  .phoneControls { grid-row: 1; }
+}
+/* Browser toolbar changes can shrink the actual visible area without updating
+   the layout viewport media queries. Use measured-height classes as well. */
+.phoneApp.is-short { gap: 4px; }
+.phoneApp.is-short .phoneHint { display: none; }
+.phoneApp.is-short .phoneHeader { display: none; }
+.phoneApp.is-short { grid-template-rows: minmax(0, 1fr) auto; }
+.phoneApp.is-short .cameraArea { grid-row: 1; }
+.phoneApp.is-short .phoneControls { grid-row: 2; }
+.phoneApp.is-short.is-wide { grid-template-columns: minmax(0, 1fr) minmax(190px, 36%); grid-template-rows: minmax(0, 1fr); }
+.phoneApp.is-short.is-wide .phoneControls { grid-column: 2; grid-row: 1; align-self: end; }
+.phoneApp.is-short.is-wide .cameraArea { grid-column: 1; grid-row: 1; }
+.phoneApp.is-short:not(.is-wide) { grid-template-columns: minmax(0, 1fr); }
+.phoneApp.is-short:not(.is-wide) .cameraArea, .phoneApp.is-short:not(.is-wide) .phoneControls { grid-column: 1; }
+.phoneApp.is-tiny .phoneControls { gap: 3px; }
+.phoneApp.is-tiny #phoneStatus { padding: 3px 5px; font-size: 10px; }
+.phoneApp.is-tiny .phoneZoomControl { min-height: 28px; }
+.phoneApp.is-tiny .phoneZoomControl input { height: 26px; }
+.phoneApp.is-tiny #phoneCapture, .phoneApp.is-tiny #phoneStart, .phoneApp.is-tiny .phoneActions .secondary { min-height: 40px; padding-block: 4px; }

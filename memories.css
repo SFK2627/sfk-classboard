@@ -3832,3 +3832,10 @@ body.shareFormatOpen {
  .photoboothMobileShutter{width:64px;height:64px}.photoboothMobileShutter>span{width:48px;height:48px}
  .photoboothStage.is-result canvas{padding-top:calc(43px + env(safe-area-inset-top))!important;padding-bottom:calc(105px + env(safe-area-inset-bottom))!important}
 }
+
+/* Remote phone: display decoded video at its native aspect ratio. */
+.photoboothStage.is-phone-live video { object-fit:contain !important; background:#050505; }
+.photoboothStage.is-phone-live:not(.is-result) .photoboothGuide { display:none; }
+.phonePreviewQuality { display:grid; gap:5px; font-size:.73rem; font-weight:800; color:inherit; margin:6px 0 8px; }
+.phonePreviewQuality select { width:100%; min-height:38px; border:1px solid #c39a43; border-radius:8px; padding:5px 7px; font:inherit; background:#fffefa; color:#493210; }
+#photoboothPhoneFrame { margin-bottom:7px; font-weight:700; font-variant-numeric:tabular-nums; }
