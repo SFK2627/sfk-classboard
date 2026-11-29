@@ -7241,12 +7241,15 @@ function setPhotoboothStatus(message, error = false) {
 function syncPhotoboothSettingsFromUi() {
   const timer = Number(document.getElementById("photoboothTimer")?.value || 0);
   photoBoothState.timer = [0,3,5,10].includes(timer) ? timer : 3;
-  photoBoothState.mirror = document.getElementById("photoboothMirror")?.checked !== false;
+  const mirrorCheckbox = document.getElementById("photoboothMirror");
+  if (!photoBoothState.busy) photoBoothState.mirror = mirrorCheckbox?.checked !== false;
+  if (mirrorCheckbox) mirrorCheckbox.checked = photoBoothState.mirror;
   photoBoothState.sound = document.getElementById("photoboothSound")?.checked !== false;
   const stage = document.getElementById("photoboothStage");
   stage?.classList.toggle("no-mirror", !photoBoothState.mirror);
   syncPhotoboothZoomUi();
   syncPhotoboothMobileUi();
+  sendPhotoboothPhoneMirror();
 }
 
 function setPhotoboothSetupStep(step) {
@@ -7369,6 +7372,17 @@ function syncPhotoboothCaptureButton() {
   button.innerHTML = `<span aria-hidden="true">&#128247;</span> ${layout.shots > 1 ? `Start ${layout.shots}-Photo Session` : "Take Photo"}`;
 }
 
+function sendPhotoboothPhoneMirror() {
+  if (photoBoothState.source === "phone") window.SFKPhoneCamera?.sendControl({type:"mirror-state", enabled:Boolean(photoBoothState.mirror)});
+}
+function receivePhotoboothPhoneMirror(enabled) {
+  if (!photoBoothState.busy) {
+    const checkbox = document.getElementById("photoboothMirror");
+    if (checkbox) checkbox.checked = enabled;
+    photoBoothState.mirror = enabled;
+    syncPhotoboothSettingsFromUi();
+  } else sendPhotoboothPhoneMirror();
+}
 function sendPhotoboothPhoneQuality() {
   const mode = document.getElementById("photoboothPhoneQuality")?.value || "auto";
   window.SFKPhoneCamera?.sendControl({type:"camera-quality", mode});
@@ -7484,7 +7498,7 @@ async function startPhotoboothPhonePairing() {
       onStatus: (message, ready) => {
         if (attempt !== photoBoothState.pairAttempt || photoBoothState.source !== "phone") return;
         setPhotoboothPhoneStatus(message);
-        if (ready) { sendPhotoboothPhoneQuality(); syncPhotoboothPhoneFrame(); clearTimeout(photoBoothState.pairHintTimer); document.getElementById("photoboothPairOverlay").hidden = true; }
+        if (ready) { sendPhotoboothPhoneMirror(); sendPhotoboothPhoneQuality(); syncPhotoboothPhoneFrame(); clearTimeout(photoBoothState.pairHintTimer); document.getElementById("photoboothPairOverlay").hidden = true; }
         if (ready && document.getElementById("photoboothVideo")?.videoWidth) window.SFKPhoneCamera?.sendControl({ type:"session-ready" });
       },
       onStream: async (stream) => {
@@ -7502,6 +7516,9 @@ async function startPhotoboothPhonePairing() {
         document.getElementById("photoboothPairOverlay").hidden = true;
         const label = document.getElementById("photoboothLiveLabel"); if (label) label.textContent = "Phone camera live";
         if (video.videoWidth && !photoBoothState.busy) window.SFKPhoneCamera?.sendControl({ type:"session-ready" });
+      },
+      onMirror: (enabled) => {
+        if (attempt === photoBoothState.pairAttempt && photoBoothState.source === "phone") receivePhotoboothPhoneMirror(enabled);
       },
       onFrame: () => { if (attempt === photoBoothState.pairAttempt) syncPhotoboothPhoneFrame(); },
       onStart: () => {

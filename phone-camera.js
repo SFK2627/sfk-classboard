@@ -6,6 +6,8 @@
   const start = document.getElementById("phoneStart");
   const capture = document.getElementById("phoneCapture");
   const flip = document.getElementById("phoneFlip");
+  const mirror = document.getElementById("phoneMirror");
+  let mirrored = false;
   const stop = document.getElementById("phoneStop");
   const area = document.querySelector(".cameraArea");
   const status = document.getElementById("phoneStatus");
@@ -49,10 +51,22 @@
     if (channel?.readyState !== "open") return false;
     try { channel.send(JSON.stringify(message)); return true; } catch { return false; }
   }
+  function applyMirror(enabled) {
+    mirrored = Boolean(enabled);
+    area.classList.toggle("is-mirrored", mirrored);
+    mirror.setAttribute("aria-pressed", String(mirrored));
+    mirror.querySelector("span").textContent = mirrored ? "Mirror On" : "Mirror Off";
+  }
+  function requestMirror() {
+    if (busy || sessionActive || channel?.readyState !== "open") return;
+    const next = !mirrored;
+    if (sendState({type:"mirror-request", enabled:next})) applyMirror(next);
+  }
   function updateCaptureButton(label = "Start Photo Session") {
     const connected = channel?.readyState === "open";
     document.body.classList.toggle("is-connected", connected);
-    capture.hidden = !connected;
+    capture.hidden = mirror.hidden = !connected;
+    mirror.disabled = !connected || sessionActive || busy;
     fitVisibleViewport();
     capture.disabled = !sessionReady || sessionActive;
     capture.textContent = `📸 ${label}`;
@@ -162,7 +176,8 @@
     stream?.getTracks().forEach((track) => track.stop());
     channel = peer = stream = null;
     preview.srcObject = null;
-    area.classList.remove("is-live", "is-front");
+    area.classList.remove("is-live");
+    applyMirror(false);
     area.style.removeProperty("--camera-digital-zoom");
     countdown.hidden = true;
     document.getElementById("phoneZoomControl").hidden = true;
@@ -268,7 +283,8 @@
       preview.srcObject = stream;
       await preview.play();
       area.classList.add("is-live");
-      area.classList.toggle("is-front", mode === "user");
+      // Initial local default; the connected booth supplies the shared mirror state.
+      applyMirror(mode === "user");
       configureZoom();
       peer = new RTCPeerConnection({ iceServers: await signaling.iceServers() });
       const fast = data.signalingVersion === 2;
@@ -293,9 +309,10 @@
           try {
             const data = JSON.parse(message.data);
             if (data.type === "capture" && typeof data.id === "string") sendPhoto(data.id);
+            else if (data.type === "mirror-state" && typeof data.enabled === "boolean") applyMirror(data.enabled);
             else if (data.type === "camera-quality" && Object.hasOwn(QUALITY, data.mode)) { qualityMode = data.mode; tunePreview(peer?.getSenders().find(s => s.track?.kind === "video")); }
             else if (data.type === "countdown" && Number.isFinite(data.shot) && Number.isFinite(data.total)) {
-              zoomInput.disabled = true;
+              zoomInput.disabled = mirror.disabled = true;
               showCountdown(data.value, `Photo ${data.shot} of ${data.total}`);
               say(`Photo ${data.shot}/${data.total}: ${data.value === "SMILE" ? "Smile!" : "Get ready!"}`);
             } else if (data.type === "session-ready") {
@@ -303,11 +320,12 @@
               if (!sessionActive) { updateCaptureButton(); say("Connected • Ready to take photos"); }
             } else if (data.type === "session-start" || data.type === "session-busy") {
               sessionActive = true;
-              zoomInput.disabled = flip.disabled = true;
+              zoomInput.disabled = flip.disabled = mirror.disabled = true;
               updateCaptureButton();
               say(data.type === "session-busy" ? "Photo session in progress…" : "Session started • Get ready!");
             } else if (data.type === "session-unavailable") {
               sessionActive = sessionReady = false;
+              zoomInput.disabled = flip.disabled = false;
               updateCaptureButton();
               say("Booth camera is getting ready. Wait for the live preview.", true);
             } else if (data.type === "zoom-set" && Number.isFinite(data.zoom) && !busy && !sessionActive) applyZoom(data.zoom).catch(() => {});
@@ -378,7 +396,7 @@
       configureZoom();
       await tunePreview(sender);
       reportFrame(true);
-      area.classList.toggle("is-front", mode === "user");
+      // Preserve the shared mirror setting when switching camera lenses.
       say(`${mode === "user" ? "Front" : "Rear"} camera ready. ✨`);
     } catch (error) { say("Could not switch camera. Try again.", true); }
     finally { flip.disabled = false; }
@@ -405,6 +423,7 @@
     zoomTimer = setTimeout(() => applyZoom(Number(zoomInput.value)).catch(() => {}), 65);
   });
   flip.addEventListener("click", flipCamera);
+  mirror.addEventListener("click", requestMirror);
   stop.addEventListener("click", () => { ref?.delete().catch(() => {}); cleanup(); });
   window.addEventListener("pagehide", () => { stream?.getTracks().forEach((track) => track.stop()); try { peer?.close(); } catch {} });
   init();
